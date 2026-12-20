@@ -1,0 +1,89 @@
+# Project status — Sổ quỹ cơ sở
+
+Single shared notebook for all agents: requirements, decisions, status, handover.
+Keep it short and current. Newest status at the top of "Trạng thái".
+
+## Mục tiêu
+Desktop app (Windows + Linux) thay cho `reference/So-quy-co-so.html`: hai quỹ tiền mặt (Quỹ cơ sở, Quỹ nóng),
+dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp vụ của HTML.
+
+## Kiến trúc (đã chốt)
+- Tauri 2 (stable 2.13) + Rust + rusqlite 0.44 (SQLite bundled) + Vite 8 + TypeScript, không framework UI.
+- Database: `<app data dir>/so-quy.db` (Linux: `~/.local/share/vn.soquy.coso/`, Windows: `%APPDATA%\vn.soquy.coso\`).
+  Schema version = `PRAGMA user_version`; trước khi nâng cấp schema app tự chép `so-quy.before-vN.db`.
+- Rust tính mọi con số; UI chỉ hiển thị. Lệnh Tauri liệt kê trong `src-tauri/src/lib.rs`, kiểu dữ liệu TS trong `src/api.ts`.
+- Bảng: `transactions` (giữ tên trường của HTML), `fund_config`, `categories`, `cash_counts`.
+- File sao lưu: cùng cấu trúc với HTML (`phienBan`, `cauhinhQuy`, `danhmuc`, `giaodich[{id,data}]`, `kiemquy[{id,data}]`).
+  `phienBan` 1 = HTML cũ, 2 = app desktop. App đọc cả hai.
+
+## Nghiệp vụ lấy từ HTML (tóm tắt)
+- Ảnh hưởng tới quỹ: thu `+`, chi `−`, chuyển: quỹ đi `−`, quỹ nhận `+`. Tổng hai quỹ không đổi khi chuyển.
+- Số dư = số dư đầu + mọi giao dịch có ngày ≥ ngày bắt đầu của quỹ. Thứ tự: ngày, rồi thời điểm tạo.
+- Thành tiền = đơn giá × số lượng (số lượng ≥ 1, làm tròn đơn giá về đồng).
+- Chờ giải chi: khoản chi chưa có `daVe`, và (tick "chờ giải chi" hoặc thuộc Quỹ nóng). Mọi khoản chi Quỹ nóng đều chờ.
+- Giải chi: ghi một THU cùng quỹ, ngày hôm nay, "Giải chi: …", danh mục "Thu khác", đã có hồ sơ; khoản chi được đánh dấu `daVe`, hai dòng trỏ nhau qua `veRef`.
+- Tuần bắt đầu thứ Hai. Tuần "xong" khi có khoản chi và tất cả đã có hồ sơ. Nhóm: "Mua ngoài" (danh mục bắt đầu bằng "Mua ngoài", Quỹ nóng), "Quỹ nóng" (chuyển quỹ), còn lại theo danh mục.
+- Nhắc nhở: chi chưa làm hồ sơ ≥ 3 ngày; đã làm hồ sơ mà còn chờ giải chi ≥ 7 ngày (tính từ ngày làm hồ sơ).
+- Mượn giữa hai quỹ = tổng chuyển Quỹ nóng → Quỹ cơ sở trừ chiều ngược lại.
+- Kiểm quỹ: 11 mệnh giá 500.000 → 200 đ, chênh lệch ≠ 0 thì bắt buộc giải trình, mỗi quỹ mỗi ngày một bản (lưu lại thì ghi đè).
+
+## Quyết định nghiệp vụ (khác HTML hoặc HTML không nói rõ)
+1. **Kiểm quỹ theo ngày được chọn.** HTML luôn so với số dư *hiện tại* dù chọn ngày cũ. App so với số dư *cuối ngày kiểm*
+   (mọi giao dịch có ngày ≤ ngày kiểm). Ngày kiểm trước ngày bắt đầu theo dõi: không cho lưu. Test: `count_uses_balance_at_chosen_date`.
+2. **Giải chi atomic, không trùng.** HTML ghi hai document riêng rẽ; tick hai lần có thể tạo hai THU. App ghi THU + cập nhật khoản chi
+   trong một transaction và từ chối khoản đã giải chi. Test: `refund_writes_thu_once_and_links_both_rows`, `refund_failure_leaves_nothing_half_done`.
+3. **Lỗi HTML: tab Sổ quỹ bị crash** khi có dòng giao dịch (gọi hàm `statusTag` không tồn tại). App hiển thị cột này là
+   nhãn hồ sơ (với khoản chi) + nhãn "Chờ giải chi".
+4. **Lỗi HTML: ô Thành tiền không cập nhật khi gõ** (thiếu event listener). App cập nhật khi gõ; số lưu vẫn do Rust tính.
+5. **Sổ quỹ có thêm nút "Quỹ nóng (theo tuần)".** HTML có sẵn code xem Quỹ nóng theo tuần trong Sổ quỹ nhưng đang tắt; app bật lại để xem/sửa giao dịch Quỹ nóng từ Sổ quỹ.
+6. **Khôi phục an toàn hơn:** đọc và kiểm tra toàn bộ file trước; một dòng sai là không ghi gì và báo dòng nào sai;
+   số tiền lẻ (không nguyên) bị từ chối thay vì làm tròn; hiện bảng xem trước (mới / ghi đè) và hỏi xác nhận;
+   tự chép database sang `backups/truoc-khoi-phuc-*.db` trước khi ghi; ghi trong một transaction.
+   Vẫn giữ cách của HTML: gộp theo id, không xóa dòng nào; số dư đầu và danh mục lấy theo file nếu file có.
+7. Sửa THU giải chi vẫn giữ liên kết `veRef` tới khoản chi (HTML làm mất liên kết này khi sửa).
+8. Danh mục trùng tên bị từ chối khi lưu (HTML chỉ chặn trùng khi thêm).
+9. Giao dịch cùng ngày cùng `createdAt` (dữ liệu cũ) xếp theo id để thứ tự luôn cố định.
+10. **Tick "Giải chi" hỏi xác nhận** (số tiền, quỹ, khoản chi). Khi chạy thử, bấm đúp làm danh sách vẽ lại và lần bấm thứ hai
+    tick nhầm sang dòng kế tiếp (HTML cũng bị). Hộp xác nhận chặn được việc này.
+
+### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
+- "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.
+- "Mượn giữa hai quỹ" tính mọi lần chuyển, kể cả trước ngày bắt đầu.
+- Báo cáo tháng: những ngày trước ngày bắt đầu hiển thị bằng số dư đầu.
+- Tick "Đã làm hồ sơ" theo tuần/danh mục cũng đánh dấu cả khoản chuyển từ Quỹ nóng đi, và ghi lại ngày hồ sơ là hôm nay.
+- Tuần chỉ có tiền vào (không có khoản chi) nằm ở nhóm "đang chờ làm hồ sơ".
+- Xóa khoản chi đã giải chi (hoặc xóa THU giải chi) không tự xóa/sửa dòng kia. Xem "Câu hỏi mở".
+
+## Trạng thái
+**2026-12-20 — Claude Code**
+- Xong M0–M5: backend Rust + SQLite, toàn bộ 8 tab đã port, CSV, báo cáo, sao lưu/khôi phục (cả file HTML cũ), PNG.
+- `cargo test`: 32/32 pass (19 rule tests + 13 storage tests). `npm run build`: OK (tsc + vite).
+- Build Linux release: OK (`npm run tauri build -- --bundles deb` → `.deb` 4,2 MB). Windows: chưa build/test (task T2).
+- Chạy thử bản release dưới Xvfb với dữ liệu mẫu dạng file HTML cũ: 8 tab hiển thị đúng; số dư khớp tính tay;
+  giải chi + bấm đúp; ghi khoản chi số lượng × đơn giá; đóng/mở lại app dữ liệu còn nguyên.
+  Chưa chạy thử bằng tay: hộp thoại file (sao lưu, khôi phục, CSV, lưu PNG) và copy hình — phần Rust phía sau đã có test.
+- Lưu ý: ô ngày/tháng hiển thị theo locale hệ điều hành (máy test tiếng Anh hiện mm/dd/yyyy).
+- Git: nhánh `claude/project-thread-rmnj8k`, đã push; PR vào `main`.
+
+## Việc tiếp theo (task bàn giao — người dùng mở agent tương ứng)
+Mỗi task độc lập, sửa đúng phạm vi file ghi bên cạnh. Báo kết quả vào mục "Trạng thái".
+
+**T1 — Antigravity: QA giao diện so với HTML** (chỉ đọc code + chạy app; sửa nhỏ trong `src/*.ts`, `src/styles.css`, `index.html`)
+- Mở `reference/So-quy-co-so.html` và app (`npm run tauri dev`) cạnh nhau. Đi qua 8 tab, so bố cục, chữ, màu, trạng thái rỗng.
+- Kịch bản: nhập số dư đầu → ghi thu/chi/chuyển → sửa → xóa → giải chi → tick hồ sơ theo tuần/danh mục → mua ngoài copy/lưu PNG
+  → kiểm quỹ (ngày hôm nay và ngày cũ) → xuất CSV, mở bằng Excel → sao lưu → khôi phục file vừa sao lưu → đóng/mở lại app.
+- Ghi lỗi theo mẫu: màn hình, bước, kết quả mong đợi, kết quả thực tế, mức độ (nặng/vừa/nhẹ).
+
+**T2 — Codex: review backend + build Windows** (`src-tauri/**`)
+- Review `calc.rs`, `db.rs`, `service.rs`, `backup.rs` đối chiếu với HTML (phần `<script>`): nghiệp vụ, transaction, lỗi biên.
+- Chạy `cargo test`, `cargo clippy --all-targets`. Build trên Windows: `npm ci && npm run tauri build` (NSIS/MSI), chạy thử.
+- Phản biện được: nếu thấy quyết định ở mục trên sai, ghi lý do + test chứng minh.
+
+**T3 — bất kỳ agent: dữ liệu thật**
+- Khi người dùng có file JSON xuất từ bản HTML: khôi phục vào app, so số dư từng quỹ với HTML. Chênh lệch nào cũng phải giải thích được.
+
+## Câu hỏi mở (cần người dùng quyết)
+- Xóa một khoản chi đã giải chi: có nên chặn, hay xóa luôn THU giải chi đi kèm? (Hiện tại: giữ như HTML, xóa riêng từng dòng.)
+
+## Bàn giao
+Khi dừng giữa chừng, ghi: việc đang làm, file đã sửa, thay đổi chưa commit (`git status`), test đã chạy + kết quả, vấn đề còn lại.

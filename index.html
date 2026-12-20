@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sổ quỹ cơ sở</title>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Sổ quỹ cơ sở</h1>
+      <div class="sub">Quỹ cơ sở và Quỹ nóng · đơn vị tính: đồng</div>
+    </div>
+    <div class="row">
+      <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Đang mở dữ liệu…</span></span>
+      <button class="btn" id="btnExport" type="button">Xuất CSV</button>
+      <button class="btn primary" id="btnNew" type="button">+ Ghi giao dịch</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <nav class="tabs" role="tablist" aria-label="Chức năng">
+    <button class="tab" role="tab" data-tab="tongquan" aria-selected="true">Tổng quan</button>
+    <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ quỹ</button>
+    <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
+    <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Sổ quỹ nóng (theo tuần)</button>
+    <button class="tab" role="tab" data-tab="muangoai" aria-selected="false">Mua ngoài</button>
+    <button class="tab" role="tab" data-tab="dulieu" aria-selected="false">Dữ liệu</button>
+    <button class="tab" role="tab" data-tab="kiem" aria-selected="false">Kiểm quỹ</button>
+    <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Số dư đầu</button>
+  </nav>
+
+  <!-- OVERVIEW -->
+  <section class="panel" id="p-tongquan" role="tabpanel">
+    <div id="remindCard" class="card" hidden style="margin-bottom:14px"></div>
+    <div class="grid2" id="fundCards"></div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn" type="button" id="btnTransfer">Chuyển / mượn giữa hai quỹ</button>
+    </div>
+    <div class="card" style="margin-top:14px">
+      <div class="row spread"><h2 style="font-size:15px">Giao dịch gần đây</h2><button class="btn ghost small" type="button" data-goto="so">Xem sổ đầy đủ</button></div>
+      <div id="recent" style="margin-top:8px"></div>
+    </div>
+  </section>
+
+  <!-- LEDGER -->
+  <section class="panel" id="p-so" role="tabpanel" hidden>
+    <div class="card">
+      <div class="row spread" style="margin-bottom:10px">
+        <div class="label" id="ledgerTitle" style="font-size:16px;font-weight:700"></div>
+        <div class="seg" id="ledgerFundSeg" role="group" aria-label="Chọn sổ">
+          <button type="button" data-f="qcs" aria-pressed="true">Quỹ cơ sở</button>
+          <button type="button" data-f="q5" aria-pressed="false">Quỹ nóng (theo tuần)</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="ledgerMonth"></label>
+        <label class="field" id="ledgerQWrap" style="flex:1 1 220px"><span>Tìm kiếm</span><input type="search" id="ledgerQ" placeholder="Nội dung, người giao dịch…"></label>
+      </div>
+      <div class="small muted" style="margin-top:10px" id="ledgerSummary"></div>
+      <div class="row" id="ledgerStats" style="gap:28px;margin-top:12px;flex-wrap:wrap"></div>
+    </div>
+    <div id="ledgerWeeks" class="stack" style="margin-top:12px"></div>
+    <div class="table-wrap" id="ledgerTable">
+      <table>
+        <thead><tr id="ledgerHead"></tr></thead>
+        <tbody id="ledgerBody"></tbody>
+      </table>
+    </div>
+    <p class="small muted" style="margin-top:10px">Dòng nền vàng là giao dịch chưa làm hồ sơ. Bấm vào dòng để sửa.</p>
+  </section>
+
+  <!-- WAITING REFUND (Quỹ nóng) -->
+  <section class="panel" id="p-chott" role="tabpanel" hidden>
+    <div class="card">
+      <h2 style="font-size:15px">Chờ giải chi · các quỹ</h2>
+      <div class="small muted" style="margin-top:6px" id="choSummary"></div>
+    </div>
+    <div class="table-wrap">
+      <table style="min-width:620px">
+        <thead><tr><th>Ngày chi</th><th>Quỹ</th><th>Nội dung</th><th class="r">Số tiền</th><th>Người GD</th><th>Giải chi</th></tr></thead>
+        <tbody id="choBody"></tbody>
+      </table>
+    </div>
+    <p class="small muted" style="margin-top:10px">Khi tiền về, tick “Giải chi”. App sẽ tự ghi một dòng THU vào đúng sổ quỹ đó, với ngày là hôm nay. Muốn sửa ngày, mở dòng đó trong Sổ quỹ.</p>
+  </section>
+
+  <!-- WEEKLY (Quỹ nóng) -->
+  <section class="panel" id="p-tuan" role="tabpanel" hidden>
+    <div class="card">
+      <h2 style="font-size:15px">Giải chi theo tuần · Quỹ nóng</h2>
+      <div class="small muted" style="margin-top:6px" id="tuanSummary"></div>
+    </div>
+    <div id="tuanList" class="stack" style="margin-top:12px"></div>
+    <p class="small muted" style="margin-top:10px">Các khoản chi Quỹ nóng được gom theo tuần và tách theo danh mục. Tick “Đã làm hồ sơ” để xong. Tuần đã xong sẽ chuyển xuống mục bên dưới. Bấm “Chi tiết” để xem cả thu lẫn chi.</p>
+  </section>
+
+  <!-- DỮ LIỆU: sao lưu trên máy, báo cáo theo tháng -->
+  <section class="panel" id="p-dulieu" role="tabpanel" hidden>
+    <div class="grid2">
+      <div class="card">
+        <div class="label">Lưu trữ trên máy</div>
+        <p class="small muted" style="margin:6px 0 12px">Dữ liệu được lưu trong máy này (SQLite). Sao lưu ra file JSON để giữ thêm một bản, hoặc khôi phục từ file đã sao lưu (kể cả file của bản HTML cũ). Khôi phục chỉ thêm và ghi đè theo mã giao dịch, không xóa dòng nào.</p>
+        <div class="row">
+          <button class="btn primary" type="button" id="btnBackup">Sao lưu toàn bộ (JSON)</button>
+          <button class="btn" type="button" id="btnRestore">Khôi phục từ file JSON</button>
+        </div>
+        <div class="small muted" id="dataMsg" style="margin-top:10px;white-space:pre-line"></div>
+        <div class="small muted" style="margin-top:10px">File dữ liệu: <span class="path" id="dbPath"></span></div>
+      </div>
+      <div class="card">
+        <div class="label">Báo cáo theo tháng</div>
+        <p class="small muted" style="margin:6px 0 12px">Xem số dư từng ngày trong tháng của Quỹ cơ sở và Quỹ nóng, và xuất ra CSV.</p>
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="repMonth"></label>
+          <button class="btn primary" type="button" id="btnRepCsv">Xuất CSV</button>
+        </div>
+        <div class="small" id="repSummary" style="margin-top:12px"></div>
+      </div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px">
+      <table style="min-width:720px">
+        <thead><tr>
+          <th>Ngày</th>
+          <th class="r">QCS thu</th><th class="r">QCS chi</th><th class="r">QCS cuối ngày</th>
+          <th class="r">Nóng thu</th><th class="r">Nóng chi</th><th class="r">Nóng cuối ngày</th>
+        </tr></thead>
+        <tbody id="repBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- MUA NGOÀI (Quỹ nóng) -->
+  <section class="panel" id="p-muangoai" role="tabpanel" hidden>
+    <div class="card">
+      <div class="toolbar">
+        <label class="field" style="flex:1 1 260px"><span>Tuần</span><select id="maWeek"></select></label>
+        <div class="row" style="align-items:flex-end">
+          <button class="btn primary" type="button" id="btnMaCopy">Copy hình</button>
+          <button class="btn" type="button" id="btnMaSave">Lưu hình PNG</button>
+        </div>
+      </div>
+      <div class="small muted" style="margin-top:10px" id="maNote"></div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px">
+      <div style="padding:16px;min-width:620px">
+        <div class="label" id="maTitle" style="margin-bottom:10px"></div>
+        <table style="min-width:600px">
+          <thead><tr><th>Ngày</th><th>Tên hàng hóa</th><th class="r">Số lượng</th><th>Đơn vị tính</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr></thead>
+          <tbody id="maBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- COUNT -->
+  <section class="panel" id="p-kiem" role="tabpanel" hidden>
+    <div class="grid2">
+      <div class="card">
+        <div class="form-grid">
+          <div class="field"><span>Quỹ cần kiểm</span>
+            <select id="cFund"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+          </div>
+          <label class="field"><span>Ngày kiểm</span><input type="date" id="cDate"></label>
+        </div>
+        <div style="margin-top:14px" id="denoms"></div>
+      </div>
+      <div class="stack">
+        <div class="card">
+          <div class="label">Kết quả</div>
+          <div class="kv" style="font-size:14px">
+            <span>Tiền thực đếm</span><span class="num" id="cCounted">0 đ</span>
+            <span>Số dư sổ sách</span><span class="num" id="cBook">0 đ</span>
+          </div>
+          <div class="diffbox" id="cDiff" style="margin-top:14px"></div>
+          <label class="field" style="margin-top:12px"><span>Giải trình chênh lệch</span>
+            <textarea id="cReason" rows="2" placeholder="Bắt buộc nếu có chênh lệch"></textarea>
+          </label>
+          <div class="err" id="cErr"></div>
+          <div class="row" style="margin-top:8px"><button class="btn primary" type="button" id="btnSaveCount">Lưu kết quả kiểm quỹ</button></div>
+        </div>
+        <div class="card">
+          <div class="label">Lịch sử kiểm quỹ</div>
+          <div id="countHist" style="margin-top:8px"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section class="panel" id="p-caidat" role="tabpanel" hidden>
+    <div class="grid2">
+      <div class="card" id="cfgCard"></div>
+      <div class="card" id="catCard"></div>
+    </div>
+    <p class="small muted" style="margin-top:12px">Số dư đầu là số tiền có tại ngày bắt đầu theo dõi. Giao dịch trước ngày này không được tính vào số dư.</p>
+  </section>
+</div>
+
+<!-- ENTRY SHEET -->
+<div class="scrim" id="entryScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="entryTitle">
+    <div class="sheet-head">
+      <h2 id="entryTitle" style="font-size:17px">Ghi giao dịch</h2>
+      <button class="btn ghost" type="button" id="entryClose" aria-label="Đóng">✕</button>
+    </div>
+    <div class="seg" id="eType" role="group" aria-label="Loại giao dịch">
+      <button type="button" data-t="thu" aria-pressed="true">Thu</button>
+      <button type="button" data-t="chi" aria-pressed="false">Chi</button>
+      <button type="button" data-t="chuyen" aria-pressed="false">Chuyển quỹ</button>
+    </div>
+    <div class="form-grid" style="margin-top:14px">
+      <label class="field"><span>Ngày chứng từ</span><input type="date" id="eDate"></label>
+      <label class="field"><span>Số lượng</span><input type="number" id="eQty" inputmode="numeric" min="1" step="1" value="1"></label>
+      <label class="field"><span>Đơn vị tính</span><input type="text" id="eDvt" maxlength="20" placeholder="chai, lon, cái…"></label>
+      <label class="field"><span>Đơn giá (đ)</span><input type="number" id="eAmount" inputmode="numeric" min="0" step="1000" placeholder="0"></label>
+      <div class="field"><span>Thành tiền</span><div class="num" id="eTotal" style="min-height:40px;display:flex;align-items:center;font-weight:700">0 đ</div></div>
+      <div class="field" id="eFundWrap"><span>Quỹ</span>
+        <select id="eFund"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+      </div>
+      <div class="field" id="eFromWrap" hidden><span>Từ quỹ</span>
+        <select id="eFrom"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+      </div>
+      <div class="field" id="eToWrap" hidden><span>Đến quỹ</span>
+        <select id="eTo"><option value="q5">Quỹ nóng</option><option value="qcs">Quỹ cơ sở</option></select>
+      </div>
+      <label class="field" id="eCatWrap"><span>Danh mục</span><select id="eCat"></select></label>
+      <label class="field" style="grid-column: 1 / -1"><span>Nội dung</span><input type="text" id="eContent" maxlength="200" placeholder="Ví dụ: Mua đồ cúng đầu năm"></label>
+      <label class="field"><span>Người giao dịch</span><input type="text" id="eWho" maxlength="60"></label>
+      <label class="field"><span>Ghi chú</span><input type="text" id="eNote" maxlength="200"></label>
+    </div>
+    <label class="check" id="eDoneWrap" style="margin-top:12px"><input type="checkbox" id="eDone"> Đã làm hồ sơ chứng từ</label>
+    <label class="check" id="eChoWrap" hidden><input type="checkbox" id="eCho"> Chờ giải chi (tiền chưa về)</label>
+    <div class="err" id="eErr" style="margin-top:8px"></div>
+    <div class="sheet-foot">
+      <button class="btn danger" type="button" id="eDelete" hidden>Xóa</button>
+      <div class="row" style="margin-left:auto">
+        <button class="btn" type="button" id="eCancel">Hủy</button>
+        <button class="btn primary" type="button" id="eSave">Lưu</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden role="status" aria-live="polite"></div>
+
+
+<!-- RESTORE CONFIRM -->
+<div class="scrim" id="confirmScrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="sheet-head"><h2 id="confirmTitle" style="font-size:17px">Xác nhận</h2></div>
+    <div id="confirmBody"></div>
+    <div class="sheet-foot">
+      <div class="row" style="margin-left:auto">
+        <button class="btn" type="button" id="confirmNo">Hủy</button>
+        <button class="btn primary" type="button" id="confirmYes">Đồng ý</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.ts"></script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+// "Ghi giao dịch" sheet: create, edit and delete one transaction.
+import { api, type Fund, type Tx, type TxType } from "./api";
+import { app } from "./state";
+import { $, errText, money, show, toast, esc } from "./util";
+
+let editing: Tx | null = null;
+let entryType: TxType = "thu";
+let pendingDelete = false;
+
+const val = (id: string) => $<HTMLInputElement>(id).value;
+
+export function fillCategories(): void {
+  $("eCat").innerHTML = app.categories.map((c) => "<option>" + esc(c) + "</option>").join("");
+}
+
+/** Preview only. The saved Thành tiền is computed again by Rust from the same two numbers. */
+function updateTotal(): void {
+  const q = Math.max(1, Math.floor(Number(val("eQty")) || 1));
+  const p = Math.round(Number(val("eAmount")) || 0);
+  $("eTotal").textContent = money(p * q);
+}
+
+function updateChoVisibility(): void {
+  $("eChoWrap").hidden = !(entryType === "chi" && val("eFund") === "qcs");
+  $("eDoneWrap").hidden = entryType !== "chi";
+}
+
+export function setEntryType(t: TxType): void {
+  entryType = t;
+  $("eType").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t)));
+  const transfer = t === "chuyen";
+  show("eFundWrap", !transfer);
+  show("eCatWrap", !transfer);
+  show("eFromWrap", transfer);
+  show("eToWrap", transfer);
+  $<HTMLInputElement>("eContent").placeholder = transfer ? "Ví dụ: Mượn quỹ để mua hàng" : "Ví dụ: Mua đồ cúng đầu năm";
+  updateChoVisibility();
+}
+
+export function openEntry(t: Tx | null): void {
+  editing = t;
+  $("entryTitle").textContent = t ? "Sửa giao dịch" : "Ghi giao dịch";
+  $("eErr").textContent = "";
+  pendingDelete = false;
+  $("eDelete").textContent = "Xóa";
+  $("eDelete").hidden = !t;
+  const set = (id: string, v: string | number) => ($<HTMLInputElement>(id).value = String(v));
+  set("eDate", t ? t.date : app.today);
+  set("eQty", t && t.qty ? t.qty : 1);
+  set("eDvt", t ? t.dvt : "");
+  set("eAmount", t ? (t.dongia != null ? t.dongia : t.amount) : "");
+  updateTotal();
+  set("eFund", t && t.fund ? t.fund : "qcs");
+  set("eFrom", t && t.from ? t.from : "qcs");
+  set("eTo", t && t.to ? t.to : "q5");
+  // A category that was renamed or deleted still shows on the row being edited.
+  if (t && t.danhmuc && !app.categories.includes(t.danhmuc)) {
+    $("eCat").insertAdjacentHTML("beforeend", "<option>" + esc(t.danhmuc) + "</option>");
+  }
+  set("eCat", t && t.danhmuc ? t.danhmuc : app.categories[0] || "");
+  set("eContent", t ? t.noidung : "");
+  set("eWho", t ? t.nguoigd : "");
+  set("eNote", t ? t.ghichu : "");
+  $<HTMLInputElement>("eDone").checked = t ? t.hoso : false;
+  $<HTMLInputElement>("eCho").checked = t ? t.cho && !t.daVe : false;
+  setEntryType(t ? t.type : "thu");
+  $("entryScrim").hidden = false;
+  setTimeout(() => $("eAmount").focus(), 50);
+}
+
+export function closeEntry(): void {
+  $("entryScrim").hidden = true;
+  editing = null;
+  fillCategories();
+}
+
+async function saveEntry(): Promise<void> {
+  const btn = $<HTMLButtonElement>("eSave");
+  const isTransfer = entryType === "chuyen";
+  const price = Number(val("eAmount"));
+  if (!Number.isFinite(price) || val("eAmount").trim() === "") {
+    $("eErr").textContent = "Nhập số tiền lớn hơn 0.";
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await api.saveTx({
+      id: editing ? editing.id : null,
+      date: val("eDate"),
+      type: entryType,
+      fund: isTransfer ? null : (val("eFund") as Fund),
+      from: isTransfer ? (val("eFrom") as Fund) : null,
+      to: isTransfer ? (val("eTo") as Fund) : null,
+      qty: Math.max(1, Math.floor(Number(val("eQty")) || 1)),
+      dvt: val("eDvt"),
+      dongia: Math.round(price),
+      noidung: val("eContent"),
+      danhmuc: isTransfer ? "" : val("eCat"),
+      nguoigd: val("eWho"),
+      ghichu: val("eNote"),
+      hoso: $<HTMLInputElement>("eDone").checked,
+      cho: $<HTMLInputElement>("eCho").checked,
+    });
+    const wasEdit = !!editing;
+    closeEntry();
+    toast(wasEdit ? "Đã cập nhật" : "Đã lưu");
+    await app.refresh();
+  } catch (e) {
+    $("eErr").textContent = errText(e);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function deleteEntry(): Promise<void> {
+  if (!editing) return;
+  if (!pendingDelete) {
+    pendingDelete = true;
+    $("eDelete").textContent = "Bấm lần nữa để xóa";
+    return;
+  }
+  try {
+    await api.deleteTx(editing.id);
+    closeEntry();
+    toast("Đã xóa giao dịch");
+    await app.refresh();
+  } catch (e) {
+    $("eErr").textContent = errText(e);
+  }
+}
+
+export function wireEntry(): void {
+  $("entryClose").addEventListener("click", closeEntry);
+  $("eCancel").addEventListener("click", closeEntry);
+  $("entryScrim").addEventListener("click", (e) => {
+    if (e.target === $("entryScrim")) closeEntry();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("entryScrim").hidden) closeEntry();
+    if (e.key === "Enter" && e.ctrlKey && !$("entryScrim").hidden) void saveEntry();
+  });
+  $("eSave").addEventListener("click", () => void saveEntry());
+  $("eDelete").addEventListener("click", () => void deleteEntry());
+  $("eType").querySelectorAll("button").forEach((b) =>
+    b.addEventListener("click", () => setEntryType(b.dataset.t as TxType)));
+  $("eFund").addEventListener("change", updateChoVisibility);
+  $("eQty").addEventListener("input", updateTotal);
+  $("eAmount").addEventListener("input", updateTotal);
+}

@@ -1,0 +1,137 @@
+// Types returned by the Rust backend and thin wrappers around its commands.
+// All money is integer đồng. All calculations happen in Rust; the UI only displays them.
+import { invoke } from "@tauri-apps/api/core";
+
+export type Fund = "qcs" | "q5";
+export type TxType = "thu" | "chi" | "chuyen";
+
+export interface Tx {
+  id: string;
+  date: string;
+  type: TxType;
+  fund: Fund | null;
+  from: Fund | null;
+  to: Fund | null;
+  amount: number;
+  qty: number;
+  dvt: string;
+  dongia: number | null;
+  noidung: string;
+  danhmuc: string;
+  nguoigd: string;
+  ghichu: string;
+  hoso: boolean;
+  hosoDate: string;
+  cho: boolean;
+  daVe: string;
+  veRef: string;
+  createdAt: number;
+}
+
+export interface FundCfg { ngay: string; so: number }
+export interface Config { qcs: FundCfg | null; q5: FundCfg | null }
+export interface Step { label: string; sub: string; on: boolean; bad: boolean }
+export interface InOut { thu: number; chi: number }
+
+export interface FundSummary {
+  fund: Fund;
+  cfg: FundCfg | null;
+  balance: number | null;
+  month: InOut;
+  pendingHoso: number;
+  waitingCount: number;
+  waitingTotal: number;
+}
+export interface Reminder { t: Tx; kind: "hoso" | "chi"; days: number }
+export interface Overview {
+  funds: FundSummary[];
+  netLoan: number;
+  hasCfg: boolean;
+  recent: Tx[];
+  reminders: Reminder[];
+}
+
+export interface LedgerRow { t: Tx; e: number; sub: string; steps: Step[]; waiting: boolean }
+export interface Ledger { hasCfg: boolean; opening: number; thu: number; chi: number; balance: number | null; rows: LedgerRow[] }
+
+export interface WeekItem { t: Tx; e: number; bal: number }
+export interface CatGroup { cat: string; items: WeekItem[]; sum: number; done: number }
+export interface Week {
+  key: string;
+  endDate: string;
+  items: WeekItem[];
+  thu: number;
+  chi: number;
+  end: number;
+  first: string;
+  last: string;
+  range: string;
+  outs: number;
+  done: number;
+  unpaid: number;
+  chiPct: number | null;
+  isDone: boolean;
+  cats: CatGroup[];
+}
+export interface WeeksView { hasCfg: boolean; balance: number | null; weeks: Week[] }
+export interface RefundRow { t: Tx; steps: Step[] }
+export interface MuaNgoaiWeek { key: string; range: string; items: Tx[]; total: number; hosoDone: number }
+export interface DayRow { date: string; start: number | null; thu: number; chi: number; end: number | null }
+export interface Report { qcs: DayRow[]; q5: DayRow[] }
+export interface CountResult { total: number; book: number | null; diff: number | null }
+export interface CashCount {
+  id: string; date: string; fund: Fund; qty: Record<string, number>;
+  total: number; book: number; diff: number; reason: string; savedAt: number;
+}
+export interface AppInfo { today: string; dbPath: string; categories: string[]; config: Config }
+export interface RestorePreview {
+  version: number; txTotal: number; txNew: number; txReplace: number;
+  countTotal: number; countNew: number; countReplace: number;
+  replacesConfig: boolean; replacesCategories: boolean;
+}
+
+/** What the entry form sends. Thành tiền is computed by Rust as dongia × qty. */
+export interface TxInput {
+  id: string | null;
+  date: string;
+  type: TxType;
+  fund: Fund | null;
+  from: Fund | null;
+  to: Fund | null;
+  qty: number;
+  dvt: string;
+  dongia: number;
+  noidung: string;
+  danhmuc: string;
+  nguoigd: string;
+  ghichu: string;
+  hoso: boolean;
+  cho: boolean;
+}
+
+export const api = {
+  appInfo: () => invoke<AppInfo>("app_info"),
+  overview: () => invoke<Overview>("get_overview"),
+  ledger: (month: string, q: string) => invoke<Ledger>("get_ledger", { month, q }),
+  weeks: () => invoke<WeeksView>("get_weeks"),
+  refunds: () => invoke<RefundRow[]>("get_refunds"),
+  muaNgoai: () => invoke<MuaNgoaiWeek[]>("get_mua_ngoai"),
+  report: (month: string) => invoke<Report>("get_report", { month }),
+  countPreview: (fund: Fund, date: string, qty: Record<string, number>) =>
+    invoke<CountResult>("count_preview", { fund, date, qty }),
+  listCounts: () => invoke<CashCount[]>("list_counts"),
+  saveTx: (input: TxInput) => invoke<Tx>("save_tx", { input }),
+  deleteTx: (id: string) => invoke<void>("delete_tx", { id }),
+  refund: (id: string) => invoke<Tx>("refund", { id }),
+  setWeekHoso: (week: string, cat: string | null, val: boolean) => invoke<number>("set_week_hoso", { week, cat, val }),
+  saveConfig: (config: Config) => invoke<void>("save_config", { config }),
+  saveCategories: (list: string[]) => invoke<string[]>("save_categories", { list }),
+  saveCount: (fund: Fund, date: string, qty: Record<string, number>, reason: string) =>
+    invoke<CashCount>("save_count", { fund, date, qty, reason }),
+  exportTxCsv: (path: string) => invoke<number>("export_tx_csv", { path }),
+  exportReportCsv: (month: string, path: string) => invoke<void>("export_report_csv", { month, path }),
+  backupJson: (path: string) => invoke<number>("backup_json", { path }),
+  restorePreview: (path: string) => invoke<RestorePreview>("restore_preview", { path }),
+  restoreApply: (path: string) => invoke<{ written: number; safetyCopy: string }>("restore_apply", { path }),
+  savePng: (path: string, data: number[]) => invoke<void>("save_png", { path, data }),
+};

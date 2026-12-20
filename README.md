@@ -1,25 +1,45 @@
-# AI Development Template
+# Sổ quỹ cơ sở
 
-A minimal starting point for personal software projects built with an AI coding agent. It does not pick a stack.
+Ứng dụng desktop quản lý hai quỹ tiền mặt của một cơ sở: **Quỹ cơ sở** và **Quỹ nóng** (Quỹ 5 triệu).
+Ghi thu, chi, chuyển/mượn giữa hai quỹ, chờ giải chi, sổ quỹ nóng theo tuần, mua ngoài (xuất hình PNG),
+kiểm quỹ theo mệnh giá, báo cáo tháng, xuất CSV, sao lưu/khôi phục JSON.
+Dữ liệu lưu trong SQLite trên máy, chạy offline. Bản gốc dạng HTML: `reference/So-quy-co-so.html`.
 
-## Defaults
-- Host: Kubuntu Linux
-- Target: Windows 10/11 x64
-- IDE: Antigravity; coding agent: Claude Code
-- Stack: chosen per project
-- Database: PostgreSQL preferred, not required
-- Windows build: hybrid. Build on Linux when the stack can reliably target Windows; otherwise build and test on a Windows machine. A cross-compiled build still needs to be tested on Windows.
+## Cài đặt môi trường
 
-## Start a project
-1. Copy this template (or use it as a GitHub template).
-2. Fill in `docs/PROJECT_BRIEF.md`, including the build/test/run commands once the stack is chosen.
-3. Work with the agent; it follows `AGENTS.md`.
+| | Linux (Ubuntu/Kubuntu) | Windows 10/11 |
+|---|---|---|
+| Rust | `curl https://sh.rustup.rs -sSf \| sh` | rustup-init.exe (MSVC) + Visual Studio Build Tools "Desktop development with C++" |
+| Node.js | 20+ | 20+ |
+| Thư viện hệ thống | `sudo apt install libwebkit2gtk-4.1-dev build-essential libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev` | WebView2 (có sẵn trên Windows 10/11) |
 
-## Files
-- `AGENTS.md`: rules for AI agents
-- `CLAUDE.md`: Claude Code entry point (points to `AGENTS.md`)
-- `docs/PROJECT_BRIEF.md`: project description and commands
-- `.gitignore`: build outputs, caches and secrets
-- `.gitattributes`: line endings (LF, CRLF for Windows scripts)
+Sau đó, trong thư mục repo: `npm ci`
 
-Add CI, build scripts, Docker or extra docs only when a project actually needs them. Never commit secrets, `.env` files, signing keys or production data.
+## Lệnh
+
+| Việc | Lệnh |
+|---|---|
+| Chạy thử (dev) | `npm run tauri dev` |
+| Test nghiệp vụ + database | `cd src-tauri && cargo test` |
+| Kiểm tra TypeScript + build giao diện | `npm run build` |
+| Build bản cài đặt | `npm run tauri build` → `src-tauri/target/release/bundle/` (Linux: `.deb`, `.AppImage`; Windows: `.exe` NSIS, `.msi`) |
+
+Bản Windows phải build trên Windows (Tauri không hỗ trợ build chéo ổn định cho MSI/NSIS).
+
+## Dữ liệu
+- File database: `so-quy.db` trong thư mục dữ liệu ứng dụng
+  (Linux `~/.local/share/vn.soquy.coso/`, Windows `%APPDATA%\vn.soquy.coso\`). Đường dẫn đầy đủ hiện ở tab **Dữ liệu**.
+- **Sao lưu**: tab Dữ liệu → "Sao lưu toàn bộ (JSON)".
+- **Khôi phục**: tab Dữ liệu → "Khôi phục từ file JSON". Đọc được cả file sao lưu của bản HTML cũ.
+  App kiểm tra file, cho xem trước số dòng mới/ghi đè, hỏi xác nhận, và chép database hiện tại vào `backups/` trước khi ghi.
+  Khôi phục chỉ thêm hoặc ghi đè theo mã giao dịch, không xóa dòng nào.
+
+## Cấu trúc
+```
+src-tauri/src/   Rust: calc.rs (nghiệp vụ), db.rs (SQLite), service.rs (ghi có kiểm tra), backup.rs (JSON/CSV), lib.rs (lệnh Tauri)
+src-tauri/tests/ Test database, giải chi, sao lưu/khôi phục, CSV
+src/             Giao diện TypeScript, mỗi file một nhóm màn hình
+reference/       File HTML gốc
+docs/            PROJECT_STATUS.md: quyết định, trạng thái, bàn giao giữa các agent
+```
+Hướng dẫn cho AI agent: `AGENTS.md`.
