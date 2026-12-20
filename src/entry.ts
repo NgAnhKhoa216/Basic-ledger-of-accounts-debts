@@ -119,6 +119,8 @@ async function deleteEntry(): Promise<void> {
     $("eDelete").textContent = "Bấm lần nữa để xóa";
     return;
   }
+  const btn = $<HTMLButtonElement>("eDelete");
+  btn.disabled = true;
   try {
     await api.deleteTx(editing.id);
     closeEntry();
@@ -126,6 +128,8 @@ async function deleteEntry(): Promise<void> {
     await app.refresh();
   } catch (e) {
     $("eErr").textContent = errText(e);
+  } finally {
+    btn.disabled = false;
   }
 }
 

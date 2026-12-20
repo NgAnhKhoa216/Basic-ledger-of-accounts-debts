@@ -27,7 +27,13 @@ async function onTick(e: Event): Promise<void> {
   if (!cb.classList.contains("cho-tick")) return;
   // Ask first: a fast double click could otherwise tick the next row after the list redraws.
   const row = await api.refunds().then((l) => l.find((r) => r.t.id === cb.dataset.id));
-  const ok = row && await confirmDialog("Giải chi",
+  if (!row) {
+    cb.checked = false;
+    toast("Khoản chi này không còn ở trạng thái chờ giải chi.");
+    await app.refresh();
+    return;
+  }
+  const ok = await confirmDialog("Giải chi",
     "<p style='margin:0'>Ghi <b>THU " + money(row.t.amount) + "</b> vào <b>" + esc(row.t.fund ? FUNDS[row.t.fund] : "") +
     "</b>, ngày hôm nay, cho khoản chi “" + esc(row.t.noidung) + "” ngày " + dmy(row.t.date) + "?</p>", "Giải chi");
   if (!ok) { cb.checked = false; return; }

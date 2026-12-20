@@ -85,8 +85,15 @@ async function saveCount(): Promise<void> {
 
 export function wireCount(): void {
   // The HTML cleared the typed notes when the fund changed; keep that.
-  $("cFund").addEventListener("change", () => { $("denoms").dataset.built = ""; void renderCount(); });
-  $("cDate").addEventListener("change", () => void updateCountTotals());
+  $("cFund").addEventListener("change", () => {
+    $("cErr").textContent = "";
+    $("denoms").dataset.built = "";
+    void renderCount();
+  });
+  $("cDate").addEventListener("change", () => {
+    $("cErr").textContent = "";
+    void updateCountTotals();
+  });
   $("btnSaveCount").addEventListener("click", () => void saveCount());
   $("cReason").addEventListener("input", () => ($("cErr").textContent = ""));
 }

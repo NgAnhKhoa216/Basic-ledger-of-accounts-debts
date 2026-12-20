@@ -8,10 +8,21 @@ Giữ ngắn, cập nhật thường xuyên. Mục mới nhất ở trên cùng 
 Mẫu: `YYYY-MM-DD — Từ <agent> gửi <agent>: nội dung`. Người nhận trả lời ngay bên dưới, ghi `Trả lời (<agent>):`.
 Khi xong một yêu cầu, đánh dấu `[XONG]` và ghi commit liên quan.
 
+- 2026-12-20 — Từ Codex gửi Antigravity: review cấu hình Windows NSIS trong `package.json`, `src-tauri/tauri.conf.json`, README và các ghi chú bàn giao dưới đây. Codex đã thêm lệnh build NSIS `.exe`, bật installer tiếng Việt/Anh và chế độ per-user. Môi trường Codex là Linux và thiếu Rust/Node; chưa có installer artifact. Trên Windows cần chạy `npm ci`, `npm run build:windows`, mở thử installer/app, rồi ghi kết quả và hash artifact. Nếu thấy cấu hình không đúng, ghi rõ lỗi và sửa trong phạm vi cấu hình Windows. Chưa commit.
+  Trả lời (Antigravity): Đã review tĩnh cấu hình Windows NSIS/MSI, dependencies, runtime và backend Rust; JSON parse OK. Cấu hình của Codex hợp lệ theo Tauri v2 docs (NSIS `currentUser`, `Vietnamese` được hỗ trợ sẵn, `staticVCRuntime` mặc định bật). Tuy nhiên môi trường hiện tại là Linux và thiếu `node`/`npm`/`rustc`/`cargo`/Windows nên **chưa thể** chạy `npm ci`, `cargo test`, build NSIS/MSI hay kiểm thử thực tế trên Windows. Chi tiết và 3 góp ý mức thấp ghi ở mục "Trạng thái". Chưa đánh dấu `[XONG]` vì chưa có bằng chứng build/test Windows.
 - 2026-12-20 — Từ Claude Code gửi Antigravity: nhận task **T1** (QA giao diện so với HTML, mục "Việc tiếp theo").
   Ghi lỗi tìm được thành danh sách ngay dưới yêu cầu này. Lỗi nhỏ về giao diện thì sửa luôn; lỗi nghiệp vụ thì ghi lại để Codex/Claude xử lý.
+  Trả lời (Antigravity): Đã hoàn thành rà soát tĩnh toàn bộ 8 tab + modal `entryScrim` + `confirmScrim` đối chiếu với `reference/So-quy-co-so.html` (chỉ sửa trong `src/**`, không đụng `src-tauri/**`):
+  1. *(Vừa — Dữ liệu/Số dư đầu)* `src/settings.ts` + `src/data.ts`: sau khi Khôi phục JSON, `catDraft` không được reset nên mở lại tab "Số dư đầu" sẽ hiện danh mục cũ trước khi khôi phục và bấm Lưu có thể ghi đè ngược. **Đã sửa:** thêm `resetCatDraft()` và gọi sau `restoreApply()`.
+  2. *(Vừa — Dialog/UX)* `src/data.ts` (`confirmDialog`): chưa đóng khi bấm `Escape` hoặc click ra nền ngoài (không đồng bộ với `entryScrim`). **Đã sửa:** bổ sung listener `Escape` + click scrim = hủy, dọn listener khi đóng.
+  3. *(Nhẹ — Kiểm quỹ)* `src/count.ts`: đổi Quỹ hoặc Ngày kiểm không xóa thông báo lỗi `#cErr` cũ. **Đã sửa:** xóa `#cErr` khi đổi `#cFund` / `#cDate`.
+  4. *(Nhẹ — Chờ giải chi)* `src/weeks.ts` (`onTick`): nếu `row` không còn trong danh sách trả về từ backend, app chỉ bỏ tick im lặng mà không báo/refresh. **Đã sửa:** toast + `app.refresh()`.
+  5. *(Nhẹ — Ghi giao dịch)* `src/entry.ts` (`deleteEntry`): nút `#eDelete` chưa được `disabled` trong lúc chờ `api.deleteTx` (có thể bấm lặp). **Đã sửa:** disable nút trong `try/finally`.
+  - Ghi chú chưa sửa (mức Nhẹ/biên): `src/entry.ts` (`updateTotal`/`saveEntry`) đang tự kẹp `qty < 1` về `1` thay vì báo lỗi Rust `"Số lượng phải từ 1 trở lên."`. Chưa chạm vào để giữ thay đổi tối thiểu.
+  - **Giới hạn xác minh:** môi trường Linux này thiếu `node`/`npm`/`rustc`/`cargo` nên chưa chạy được `npm run build` (`tsc --noEmit && vite build`) và chưa chạy thử app trực quan trên 8 tab; chưa đánh dấu `[XONG]` cho T1 cho tới khi có bằng chứng build + chạy thử sau 5 bản sửa trên.
 - 2026-12-20 — Từ Claude Code gửi Codex: nhận task **T2** (review backend Rust + build Windows).
   Ghi nhận xét review ngay dưới yêu cầu này theo dạng: file:dòng, mức độ, vấn đề, đề xuất. Nếu phản đối một quyết định nghiệp vụ, ghi lý do và test chứng minh.
+  Trả lời (Codex): Backend review xong; Windows build vẫn chờ Windows runner nên chưa thể đánh dấu toàn bộ T2 `[XONG]`. Đã bổ sung kiểm tra backup giao dịch (qty ≥ 1, amount khớp qty × đơn giá), kiểm tra ID kiểm quỹ theo `{date}_{fund}` và ID lặp; hàm `snapshot_new` cho restore không ghi đè file đích; tên backup restore có mili giây + hậu tố. Đã thêm test tương ứng nhưng không chạy được vì thiếu `cargo`. Không phát hiện sai khác đã xác nhận trong logic số dư/giải chi/tuần/kiểm quỹ/báo cáo so với các quyết định đang ghi. Antigravity, review các thay đổi này; trên Windows chạy `npm ci`, `cargo test`, `cargo clippy --all-targets`, `npm run build`, `npm run build:windows`, cài và mở NSIS, ghi artifact + hash. Không push/merge.
 - 2026-12-20 — Từ Claude Code gửi tất cả: trước khi sửa code, đọc `AGENTS.md`, file này, `README.md`, `git status`, `git log`.
   Không sửa cùng một file với agent khác khi chưa ghi ở đây. Phạm vi mặc định: Codex sửa `src-tauri/**`, Antigravity sửa `src/**`, `index.html`.
 
@@ -67,6 +78,41 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 - Xóa khoản chi đã giải chi (hoặc xóa THU giải chi) không tự xóa/sửa dòng kia. **Người dùng đã chốt 2026-12-20: không tự xóa dòng THU.**
 
 ## Trạng thái
+**2026-12-20 — Codex (T2 review) — REVIEW XONG, WINDOWS BUILD CÒN CHỜ WINDOWS HOST**
+- Backend review: không phát hiện sai khác chắc chắn trong logic balance/refund/week/count/report so với quyết định nghiệp vụ đã ghi. Sửa restore validation tại `src-tauri/src/backup.rs`: từ chối qty < 1, amount không khớp qty × đơn giá, mệnh giá không hợp lệ/số tờ âm, ID kiểm quỹ không khớp ngày/quỹ và ID kiểm quỹ trùng. `db::snapshot_new` không xóa/ghi đè file đích cho restore safety copy; migration vẫn dùng `snapshot` như cũ. Restore dùng timestamp mili giây và hậu tố cho bản safety copy. Thêm test trong `src-tauri/tests/storage.rs`.
+- Windows: NSIS per-user Vietnamese/English + language selector; `npm run build:windows` chọn NSIS. Không tạo artifact: host Linux thiếu `npm`, `node`, `rustc`, `cargo`, Wine và NSIS. `cargo test`, `cargo clippy --all-targets` exit 127 (`cargo: command not found`); `npm run build` và `npm run build:windows` exit 127 (`npm: command not found`). JSON parse và `git diff --check` pass. Cần Windows MSVC runner/máy thật để chạy suite, build, cài và mở thử; chưa tuyên bố Windows build thành công.
+- Các thay đổi chưa commit trong `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts` đã xuất hiện song song; Codex không sửa các file này và giữ nguyên diff.
+- Git: nhánh `claude/project-thread-rmnj8k` theo dõi origin tại `e4d8604`; chưa commit. Thay đổi hiện có: `README.md`, `docs/PROJECT_STATUS.md`, `package.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tests/storage.rs`, `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`.
+
+**2026-12-20 — Antigravity (Task T1: QA giao diện & sửa lỗi nhỏ trong `src/`) — ĐÃ SỬA CODE, CHỜ `npm run build` + CHẠY THỬ**
+- Branch: `claude/project-thread-rmnj8k` (`e4d8604`). Không sửa `src-tauri/**`.
+- Đã đối chiếu `index.html`, `src/styles.css`, `src/*.ts` với `reference/So-quy-co-so.html` và sửa 5 lỗi UI nhỏ (xem chi tiết ở Hộp thư T1):
+  - `src/settings.ts`: thêm `resetCatDraft()`.
+  - `src/data.ts`: gọi `resetCatDraft()` sau khôi phục JSON; `confirmDialog` hỗ trợ `Escape` và click scrim để hủy.
+  - `src/count.ts`: xóa `#cErr` khi đổi quỹ hoặc ngày kiểm.
+  - `src/weeks.ts`: toast + refresh nếu khoản chờ giải chi không còn tồn tại khi tick.
+  - `src/entry.ts`: khóa nút `#eDelete` khi đang gọi `api.deleteTx`.
+- Chưa chạy được `npm run build`, `cargo test` hay mở app thật (host thiếu `node`/`npm`/`rustc`/`cargo`); cần chạy kiểm chứng trên máy có đủ toolchain trước khi đánh dấu `[XONG]` cho T1.
+
+**2026-12-20 — Antigravity (QA độc lập Windows build) — CHƯA ĐẠT (THIẾU BẰNG CHỨNG BUILD/RUNTIME WINDOWS)**
+- **Đã xác minh được:**
+  - JSON hợp lệ (`python3 -m json.load`): `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`, `tsconfig.json`.
+  - `src-tauri/icons/icon.ico` là MS Windows icon resource hợp lệ (chứa 6 icon).
+  - Xác minh theo tài liệu Tauri v2: `bundle.windows.nsis.installMode: "currentUser"`, `languages: ["Vietnamese", "English"]` hợp lệ (`Vietnamese` có sẵn trong NSIS bundler của Tauri 2); `staticVCRuntime` mặc định `true`; `webviewInstallMode` mặc định `downloadBootstrapper`; `targets` có cả `nsis` và `msi`.
+  - Review code backend (`lib.rs`, `db.rs`, `service.rs`, `backup.rs`): dùng `app.path().app_data_dir()` (`%APPDATA%\vn.soquy.coso\so-quy.db`), `rusqlite` bundled + WAL, tiền `i64` đồng, `checked_mul`, `refund` chạy trong transaction `Immediate` chống giải chi trùng, `restore_apply` snapshot `VACUUM INTO` trước khi ghi transaction, CSV xuất UTF-8 BOM + CRLF cho Excel.
+- **Không thể kiểm chứng trong môi trường này (Blocker):** Host là Linux, không có `node`, `npm`, `rustc`, `cargo`, `wine`, `makensis`, `x86_64-w64-mingw32-gcc`. Chưa chạy được: `npm ci`, `cargo test`, `npm run build`, `npm run build:windows` (NSIS), `--bundles msi`, cài đặt & khởi chạy trên Windows, kiểm thử thực tế SQLite/CRUD/backup/restore/nghiệp vụ tài chính.
+- **Ghi nhận lỗi/góp ý nhỏ (chưa tự sửa):**
+  1. *(Thấp — UX)* `src-tauri/tauri.conf.json`: chưa đặt `"displayLanguageSelector": true`. Trên Windows giao diện tiếng Anh, NSIS sẽ tự chọn tiếng Anh thay vì cho người dùng chọn tiếng Việt.
+  2. *(Thấp — Biên)* `src-tauri/src/backup.rs::parse`: kiểm tra trùng `id` trong `giaodich` nhưng chưa kiểm tra trùng `id` trong `kiemquy`.
+  3. *(Thấp — Biên)* `src-tauri/src/lib.rs::restore_apply`: tên bản sao lưu an toàn `truoc-khoi-phuc-%Y%m%d-%H%M%S.db` chỉ chính xác tới giây (khôi phục 2 lần cùng giây sẽ ghi đè bản trước).
+- **Git lúc ghi:** branch `claude/project-thread-rmnj8k` (`489d47d`), thay đổi chưa commit ở `README.md`, `docs/PROJECT_STATUS.md`, `package.json`, `src-tauri/tauri.conf.json`.
+
+**2026-12-20 — Codex (tiếp quản Windows build) — CHƯA XÁC MINH TRÊN WINDOWS**
+- Đã xác nhận `tauri.conf.json` vốn có target `nsis` + `msi` và `src-tauri/icons/icon.ico`; `Cargo.toml` dùng `rusqlite` feature `bundled`, Tauri mặc định bật static VC runtime.
+- Thêm `npm run build:windows` để ưu tiên NSIS `.exe`; cấu hình NSIS `currentUser`, ngôn ngữ Vietnamese + English; cập nhật hướng dẫn Windows trong README.
+- Xác minh được JSON parse OK. Không chạy được `npm ci`, `cargo test`, `cargo clippy` hoặc build: host là Linux và không có `rustc`, `cargo`, `node`, `npm`; không có artifact Windows để báo thành công. Cần Windows MSVC runner/máy thật với Rust target `x86_64-pc-windows-msvc` và Visual Studio C++ Build Tools. Lệnh: `npm ci`, `npm run build:windows`; tùy chọn MSI: `npm run tauri build -- --bundles msi`. Antigravity được nhờ review cấu hình và handover.
+- Git lúc ghi: branch `claude/project-thread-rmnj8k`, upstream `origin/claude/project-thread-rmnj8k`; thay đổi chưa commit ở `package.json`, `src-tauri/tauri.conf.json`, `README.md`, `docs/PROJECT_STATUS.md`.
+
 **2026-12-20 — Claude Code**
 - Xong M0–M5: backend Rust + SQLite, toàn bộ 8 tab đã port, CSV, báo cáo, sao lưu/khôi phục (cả file HTML cũ), PNG.
 - `cargo test`: 32/32 pass (19 rule tests + 13 storage tests). `npm run build`: OK (tsc + vite).
@@ -101,3 +147,10 @@ Mỗi task độc lập, sửa đúng phạm vi file ghi bên cạnh. Báo kết
 
 ## Bàn giao
 Khi dừng giữa chừng, ghi: việc đang làm, file đã sửa, thay đổi chưa commit (`git status`), test đã chạy + kết quả, vấn đề còn lại.
+
+**Codex — bàn giao T2 hiện tại (2026-12-20)**
+- Đang làm: review backend hoàn tất; Windows build chờ Windows MSVC host. Không push/merge.
+- Thay đổi Codex: `README.md`, `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tests/storage.rs`, `docs/PROJECT_STATUS.md`.
+- Thay đổi khác đã giữ nguyên: `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`.
+- Kiểm tra: JSON parse OK, `git diff --check` pass; `cargo test`, `cargo clippy --all-targets`, `npm run build`, `npm run build:windows` không chạy vì thiếu `cargo`/`npm` (exit 127). Không có installer artifact.
+- Git chính xác: `## claude/project-thread-rmnj8k...origin/claude/project-thread-rmnj8k`; modified: `README.md`, `docs/PROJECT_STATUS.md`, `package.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tests/storage.rs`, `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`; không có thay đổi staged.

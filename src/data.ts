@@ -1,6 +1,7 @@
 // "Dữ liệu" tab: monthly report, CSV export, JSON backup and restore.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type DayRow } from "./api";
+import { resetCatDraft } from "./settings";
 import { app } from "./state";
 import { $, dmy, errText, esc, FUNDS, money, toast } from "./util";
 
@@ -80,12 +81,22 @@ export function confirmDialog(title: string, html: string, yes = "Đồng ý"): 
       $("confirmScrim").hidden = true;
       $("confirmYes").removeEventListener("click", onYes);
       $("confirmNo").removeEventListener("click", onNo);
+      $("confirmScrim").removeEventListener("click", onScrim);
+      document.removeEventListener("keydown", onKey);
       resolve(v);
     };
     const onYes = () => done(true);
     const onNo = () => done(false);
+    const onScrim = (e: Event) => {
+      if (e.target === $("confirmScrim")) done(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") done(false);
+    };
     $("confirmYes").addEventListener("click", onYes);
     $("confirmNo").addEventListener("click", onNo);
+    $("confirmScrim").addEventListener("click", onScrim);
+    document.addEventListener("keydown", onKey);
   });
 }
 
@@ -123,6 +134,7 @@ async function restoreData(): Promise<void> {
     const info = await api.appInfo();
     app.categories = info.categories;
     app.config = info.config;
+    resetCatDraft();
     await app.refresh();
   } catch (e) {
     dataMsg("Chưa khôi phục được, dữ liệu không thay đổi: " + errText(e));

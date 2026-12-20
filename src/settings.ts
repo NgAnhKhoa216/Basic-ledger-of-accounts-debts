@@ -6,6 +6,11 @@ import { $, errText, esc, FUNDS, toast } from "./util";
 
 let catDraft: string[] | null = null;
 
+/** Drop unsaved category edits (e.g. after restoring a backup file). */
+export function resetCatDraft(): void {
+  catDraft = null;
+}
+
 export function renderSettings(): void {
   const funds: Fund[] = ["qcs", "q5"];
   $("cfgCard").innerHTML = '<div class="stack">' + funds.map((k) => {
