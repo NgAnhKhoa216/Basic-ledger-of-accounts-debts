@@ -23,6 +23,10 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Use the tag as the app version (v0.1.2 -> 0.1.2)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: node -e "const f='src-tauri/tauri.conf.json',c=require('./'+f);c.version='${GITHUB_REF_NAME#v}';require('fs').writeFileSync(f,JSON.stringify(c,null,2))"
       - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: npm run build:windows
       - uses: actions/upload-artifact@v4
