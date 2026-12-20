@@ -73,7 +73,9 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 - Build Linux release: OK (`npm run tauri build -- --bundles deb` → `.deb` 4,2 MB). Windows: chưa build/test (task T2).
 - Chạy thử bản release dưới Xvfb với dữ liệu mẫu dạng file HTML cũ: 8 tab hiển thị đúng; số dư khớp tính tay;
   giải chi + bấm đúp; ghi khoản chi số lượng × đơn giá; đóng/mở lại app dữ liệu còn nguyên.
-  Chưa chạy thử bằng tay: hộp thoại file (sao lưu, khôi phục, CSV, lưu PNG) và copy hình — phần Rust phía sau đã có test.
+- 2026-12-20 (chiều): đã chạy thử thật trên Linux (Xvfb) các hộp thoại file: Xuất CSV (UTF-8 có BOM, 11 dòng đúng),
+  báo cáo tháng CSV, sao lưu JSON (`phienBan` 2), khôi phục file đã sửa (xem trước 1 mới / 10 ghi đè → xác nhận → đúng dữ liệu,
+  có bản chép `backups/truoc-khoi-phuc-*.db`), lưu PNG mua ngoài, copy hình (clipboard có `image/png`). Không phát hiện lỗi mới.
 - Lưu ý: ô ngày/tháng hiển thị theo locale hệ điều hành (máy test tiếng Anh hiện mm/dd/yyyy).
 - Git: nhánh `claude/project-thread-rmnj8k`, đã push; PR vào `main`.
 
