@@ -1,0 +1,298 @@
+//! Database, write rules, giải chi, backup/restore. Each test uses its own database.
+
+use so_quy_lib::{backup, calc, db, model::*, service};
+use std::collections::BTreeMap;
+
+fn input(kind: TxType, fund: Option<Fund>, qty: i64, dongia: i64) -> service::TxInput {
+    service::TxInput {
+        id: None,
+        date: "2026-12-10".into(),
+        kind,
+        fund,
+        from: None,
+        to: None,
+        qty,
+        dvt: "chai".into(),
+        dongia,
+        noidung: "Nước suối".into(),
+        danhmuc: "Mua ngoài / hàng hóa".into(),
+        nguoigd: "Lan".into(),
+        ghichu: String::new(),
+        hoso: false,
+        cho: false,
+    }
+}
+
+fn setup() -> rusqlite::Connection {
+    let mut c = db::open_in_memory();
+    service::save_config(
+        &mut c,
+        &Config {
+            qcs: Some(FundCfg { ngay: "2026-12-01".into(), so: 1_000_000 }),
+            q5: Some(FundCfg { ngay: "2026-12-01".into(), so: 5_000_000 }),
+        },
+    )
+    .unwrap();
+    c
+}
+
+#[test]
+fn amount_is_quantity_times_price() {
+    let mut c = setup();
+    let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 3, 12_000), "2026-12-10", 1).unwrap();
+    assert_eq!(t.amount, 36_000);
+    assert!(t.cho, "every Quỹ nóng chi waits for giải chi");
+    let saved = db::get_tx(&c, &t.id).unwrap().unwrap();
+    assert_eq!(saved, t);
+}
+
+#[test]
+fn invalid_entries_are_refused() {
+    let mut c = setup();
+    let zero = input(TxType::Thu, Some(Fund::Qcs), 1, 0);
+    assert!(service::save_tx(&mut c, &zero, "2026-12-10", 1).is_err());
+    let mut bad_date = input(TxType::Thu, Some(Fund::Qcs), 1, 5);
+    bad_date.date = "2026-02-30".into();
+    assert!(service::save_tx(&mut c, &bad_date, "2026-12-10", 1).is_err());
+    let mut same = input(TxType::Chuyen, None, 1, 5);
+    same.from = Some(Fund::Qcs);
+    same.to = Some(Fund::Qcs);
+    assert!(service::save_tx(&mut c, &same, "2026-12-10", 1).is_err());
+    let mut empty = input(TxType::Thu, Some(Fund::Qcs), 1, 5);
+    empty.noidung = "  ".into();
+    assert!(service::save_tx(&mut c, &empty, "2026-12-10", 1).is_err());
+    let huge = input(TxType::Thu, Some(Fund::Qcs), i64::MAX, 2);
+    assert!(service::save_tx(&mut c, &huge, "2026-12-10", 1).is_err());
+    assert!(db::all_tx(&c).unwrap().is_empty());
+}
+
+#[test]
+fn edit_keeps_creation_time_hoso_date_and_refund() {
+    let mut c = setup();
+    let mut i = input(TxType::Chi, Some(Fund::Q5), 1, 50_000);
+    i.hoso = true;
+    let t = service::save_tx(&mut c, &i, "2026-12-10", 111).unwrap();
+    assert_eq!(t.hoso_date, "2026-12-10");
+    db::refund(&mut c, &t.id, "2026-12-15", "R1", 222).unwrap();
+    let mut e = i.clone();
+    e.id = Some(t.id.clone());
+    e.noidung = "Nước suối Lavie".into();
+    let edited = service::save_tx(&mut c, &e, "2026-12-20", 333).unwrap();
+    assert_eq!(edited.created_at, 111);
+    assert_eq!(edited.hoso_date, "2026-12-10");
+    assert_eq!((edited.da_ve.as_str(), edited.ve_ref.as_str(), edited.cho), ("2026-12-15", "R1", false));
+}
+
+#[test]
+fn refund_writes_thu_once_and_links_both_rows() {
+    let mut c = setup();
+    let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 2, 100_000), "2026-12-10", 1).unwrap();
+    let (txs, cfg) = (db::all_tx(&c).unwrap(), db::get_config(&c).unwrap());
+    let before = calc::fund_balance(&txs, &cfg, Fund::Q5).unwrap();
+    let thu = db::refund(&mut c, &t.id, "2026-12-15", "R1", 2).unwrap();
+    assert_eq!((thu.kind, thu.fund, thu.amount), (TxType::Thu, Some(Fund::Q5), 200_000));
+    assert_eq!(thu.ve_ref, t.id);
+    assert_eq!(thu.danhmuc, "Thu khác");
+    assert!(thu.hoso);
+    let chi = db::get_tx(&c, &t.id).unwrap().unwrap();
+    assert_eq!((chi.da_ve.as_str(), chi.ve_ref.as_str(), chi.cho), ("2026-12-15", "R1", false));
+    // Second tick (double click, second window…) is refused and writes nothing.
+    let again = db::refund(&mut c, &t.id, "2026-12-16", "R2", 3);
+    assert!(again.unwrap_err().contains("đã được giải chi"));
+    let txs = db::all_tx(&c).unwrap();
+    assert_eq!(txs.len(), 2);
+    assert_eq!(calc::fund_balance(&txs, &cfg, Fund::Q5).unwrap(), before + 200_000);
+    assert!(calc::pending_refunds(&txs).is_empty());
+}
+
+#[test]
+fn refund_failure_leaves_nothing_half_done() {
+    let mut c = setup();
+    let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 1, 10), "2026-12-10", 1).unwrap();
+    // New id collides with the chi itself: the THU insert must not happen and the chi must stay waiting.
+    assert!(db::refund(&mut c, &t.id, "2026-12-15", &t.id, 2).is_err());
+    let rows = db::all_tx(&c).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(calc::is_waiting(&rows[0]));
+    // Not a chi / not waiting.
+    let q = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Qcs), 1, 10), "2026-12-10", 1).unwrap();
+    assert!(db::refund(&mut c, &q.id, "2026-12-15", "X", 2).is_err());
+    let th = service::save_tx(&mut c, &input(TxType::Thu, Some(Fund::Qcs), 1, 10), "2026-12-10", 1).unwrap();
+    assert!(db::refund(&mut c, &th.id, "2026-12-15", "Y", 2).is_err());
+    assert_eq!(db::all_tx(&c).unwrap().len(), 3);
+}
+
+#[test]
+fn week_hoso_tick_updates_all_lines_in_one_go() {
+    let mut c = setup();
+    let a = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 1, 10), "2026-12-10", 1).unwrap();
+    let mut other = input(TxType::Chi, Some(Fund::Q5), 1, 20);
+    other.danhmuc = "Đồ cúng".into();
+    let b = service::save_tx(&mut c, &other, "2026-12-10", 2).unwrap();
+    let (txs, cfg) = (db::all_tx(&c).unwrap(), db::get_config(&c).unwrap());
+    let ids = calc::hoso_scope(&txs, &cfg, "2026-12-07", Some("Mua ngoài"));
+    assert_eq!(ids, vec![a.id.clone()]);
+    assert_eq!(db::set_hoso(&mut c, &ids, true, "2026-12-20").unwrap(), 1);
+    assert!(db::get_tx(&c, &a.id).unwrap().unwrap().hoso);
+    assert!(!db::get_tx(&c, &b.id).unwrap().unwrap().hoso);
+}
+
+#[test]
+fn count_needs_reason_when_off_and_uses_date_balance() {
+    let mut c = setup();
+    service::save_tx(&mut c, &input(TxType::Thu, Some(Fund::Qcs), 1, 500_000), "2026-12-10", 1).unwrap();
+    let mut qty = BTreeMap::new();
+    qty.insert("500000".to_string(), 2);
+    // At 2026-12-05 the book is still 1 000 000: matches.
+    let ok = service::save_count(&mut c, Fund::Qcs, "2026-12-05", &qty, "", 1).unwrap();
+    assert_eq!((ok.total, ok.book, ok.diff), (1_000_000, 1_000_000, 0));
+    // At 2026-12-10 the book is 1 500 000: short by 500 000, reason required.
+    assert!(service::save_count(&mut c, Fund::Qcs, "2026-12-10", &qty, " ", 1).is_err());
+    let off = service::save_count(&mut c, Fund::Qcs, "2026-12-10", &qty, "Chưa nộp", 2).unwrap();
+    assert_eq!(off.diff, -500_000);
+    assert!(service::save_count(&mut c, Fund::Qcs, "2026-11-30", &qty, "x", 1).is_err());
+    let mut neg = qty.clone();
+    neg.insert("1000".into(), -1);
+    assert!(service::save_count(&mut c, Fund::Qcs, "2026-12-05", &neg, "", 1).is_err());
+    // Same day + fund replaces the earlier count.
+    service::save_count(&mut c, Fund::Qcs, "2026-12-10", &qty, "Đếm lại", 3).unwrap();
+    assert_eq!(db::all_counts(&c).unwrap().len(), 2);
+}
+
+#[test]
+fn categories_default_and_validation() {
+    let mut c = setup();
+    assert_eq!(db::get_categories(&c).unwrap().len(), 11);
+    assert!(db::save_categories(&mut c, &["  ".into()]).is_err());
+    assert!(db::save_categories(&mut c, &["A".into(), "A ".into()]).is_err());
+    let saved = db::save_categories(&mut c, &[" Mua ngoài ".into(), "Khác".into(), "".into()]).unwrap();
+    assert_eq!(saved, vec!["Mua ngoài", "Khác"]);
+    assert_eq!(db::get_categories(&c).unwrap(), saved);
+}
+
+/// A file exported by the HTML app (phienBan 1), with float-looking numbers and missing fields.
+const LEGACY: &str = r#"{
+  "phienBan": 1,
+  "xuatLuc": "2026-12-01T03:00:00.000Z",
+  "cauhinhQuy": { "qcs": { "ngay": "2026-11-01", "so": 2000000 }, "q5": { "ngay": "2026-11-01", "so": 5000000 } },
+  "danhmuc": ["Mua ngoài / hàng hóa", "Đồ cúng", "Khác", "Khác", " "],
+  "giaodich": [
+    { "id": "aa1", "data": { "date": "2026-11-03", "type": "chi", "fund": "q5", "amount": 150000.0, "qty": 3, "dvt": "lon", "dongia": 50000,
+      "noidung": "Bia", "danhmuc": "Mua ngoài / hàng hóa", "nguoigd": "Hùng", "ghichu": "", "hoso": true, "hosoDate": "2026-11-04",
+      "cho": true, "createdAt": 1762140000000 } },
+    { "id": "aa2", "data": { "date": "2026-11-05", "type": "chuyen", "from": "q5", "to": "qcs", "amount": 300000,
+      "noidung": "Mượn quỹ", "nguoigd": "", "ghichu": "", "hoso": false, "createdAt": 1762300000000 } },
+    { "id": "aa3", "data": { "date": "2026-10-20", "type": "thu", "fund": "qcs", "amount": 99, "noidung": "Cũ", "createdAt": 1 } },
+    { "id": "skip-me" }
+  ],
+  "kiemquy": [
+    { "id": "2026-11-05_qcs", "data": { "date": "2026-11-05", "fund": "qcs", "qty": { "500000": 4, "200000": 1 },
+      "total": 2200000, "book": 2300000, "diff": -100000, "reason": "Thiếu", "savedAt": 1762300000000 } }
+  ]
+}"#;
+
+#[test]
+fn restore_legacy_html_backup_merges_by_id() {
+    let mut c = setup();
+    // Existing data that is not in the file must survive.
+    let mine = service::save_tx(&mut c, &input(TxType::Thu, Some(Fund::Qcs), 1, 7), "2026-12-10", 1).unwrap();
+    let p = backup::parse(LEGACY).unwrap();
+    assert_eq!(p.version, 1);
+    assert_eq!(p.txs.len(), 3);
+    assert_eq!(p.categories.as_deref().unwrap(), ["Mua ngoài / hàng hóa", "Đồ cúng", "Khác"]);
+    let pv = backup::preview(&c, &p).unwrap();
+    assert_eq!((pv.tx_new, pv.tx_replace, pv.count_new), (3, 0, 1));
+    backup::apply(&mut c, &p).unwrap();
+    let txs = db::all_tx(&c).unwrap();
+    assert_eq!(txs.len(), 4);
+    assert!(txs.iter().any(|t| t.id == mine.id));
+    let bia = txs.iter().find(|t| t.id == "aa1").unwrap();
+    assert_eq!((bia.amount, bia.qty, bia.dongia, bia.hoso), (150_000, 3, Some(50_000), true));
+    let cfg = db::get_config(&c).unwrap();
+    assert_eq!(cfg.qcs.as_ref().unwrap().ngay, "2026-11-01");
+    // 2 000 000 + 300 000 borrowed + 7 (mine, 2026-12-10); aa3 is before the start date.
+    assert_eq!(calc::fund_balance(&txs, &cfg, Fund::Qcs), Some(2_300_007));
+    assert_eq!(calc::fund_balance(&txs, &cfg, Fund::Q5), Some(4_550_000));
+    // Restoring the same file again replaces, never duplicates.
+    let pv2 = backup::preview(&c, &p).unwrap();
+    assert_eq!((pv2.tx_new, pv2.tx_replace, pv2.count_replace), (0, 3, 1));
+    backup::apply(&mut c, &p).unwrap();
+    assert_eq!(db::all_tx(&c).unwrap().len(), 4);
+}
+
+#[test]
+fn bad_backup_is_refused_before_writing() {
+    let mut c = setup();
+    assert!(backup::parse("not json").is_err());
+    assert!(backup::parse(r#"{"phienBan":1}"#).is_err());
+    assert!(backup::parse(r#"{"phienBan":99,"giaodich":[]}"#).unwrap_err().contains("mới hơn"));
+    let fraction = LEGACY.replace("150000.0", "150000.5");
+    let e = backup::parse(&fraction).unwrap_err();
+    assert!(e.contains("aa1"), "{e}");
+    let bad_type = LEGACY.replace(r#""type": "thu""#, r#""type": "vay""#);
+    assert!(backup::parse(&bad_type).is_err());
+    let dup = LEGACY.replace(r#""id": "aa2""#, r#""id": "aa1""#);
+    assert!(backup::parse(&dup).is_err());
+    assert_eq!(db::all_tx(&c).unwrap().len(), 0);
+    let _ = &mut c;
+}
+
+#[test]
+fn backup_round_trip_restores_identical_data() {
+    let mut src = setup();
+    let mut i = input(TxType::Chi, Some(Fund::Q5), 2, 15_000);
+    i.hoso = true;
+    let t = service::save_tx(&mut src, &i, "2026-12-10", 5).unwrap();
+    db::refund(&mut src, &t.id, "2026-12-12", "R", 6).unwrap();
+    db::save_categories(&mut src, &["A".into(), "B".into()]).unwrap();
+    let mut qty = BTreeMap::new();
+    qty.insert("200".to_string(), 3);
+    service::save_count(&mut src, Fund::Q5, "2026-12-01", &qty, "lệch", 7).unwrap();
+    let text = backup::export_json(&src, "2026-12-20T00:00:00Z").unwrap();
+
+    let mut dst = db::open_in_memory();
+    let p = backup::parse(&text).unwrap();
+    assert_eq!(p.version, backup::BACKUP_VERSION);
+    backup::apply(&mut dst, &p).unwrap();
+    assert_eq!(db::all_tx(&dst).unwrap(), db::all_tx(&src).unwrap());
+    assert_eq!(db::get_config(&dst).unwrap(), db::get_config(&src).unwrap());
+    assert_eq!(db::get_categories(&dst).unwrap(), vec!["A", "B"]);
+    assert_eq!(db::all_counts(&dst).unwrap(), db::all_counts(&src).unwrap());
+}
+
+#[test]
+fn data_survives_reopen_and_schema_is_versioned() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("so-quy.db");
+    {
+        let mut c = db::open(&path).unwrap();
+        service::save_tx(&mut c, &input(TxType::Thu, Some(Fund::Qcs), 1, 9), "2026-12-10", 1).unwrap();
+    }
+    let c = db::open(&path).unwrap();
+    assert_eq!(db::all_tx(&c).unwrap().len(), 1);
+    let v: i64 = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+    assert_eq!(v, db::latest_version());
+    // A database from a newer app is refused, not modified.
+    c.pragma_update(None, "user_version", 999).unwrap();
+    drop(c);
+    assert!(db::open(&path).is_err());
+}
+
+#[test]
+fn csv_files_are_excel_friendly() {
+    let mut c = setup();
+    let mut i = input(TxType::Thu, Some(Fund::Qcs), 1, 1_000);
+    i.noidung = "Có \"ngoặc\", dấu phẩy".into();
+    service::save_tx(&mut c, &i, "2026-12-10", 1).unwrap();
+    let csv = backup::transactions_csv(&db::all_tx(&c).unwrap());
+    assert!(csv.starts_with('\u{feff}'));
+    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[1].contains("\"Có \"\"ngoặc\"\", dấu phẩy\""));
+    assert!(lines[1].starts_with("\"2026-12-10\",\"Quỹ cơ sở\",\"Thu\""));
+    let rep = backup::report_csv(&db::all_tx(&c).unwrap(), &db::get_config(&c).unwrap(), "2026-12");
+    let rl: Vec<&str> = rep.split("\r\n").collect();
+    assert_eq!(rl.len(), 1 + 1 + 31 + 1);
+    assert_eq!(rl[1], "\"Đầu tháng\",\"\",\"\",\"1000000\",\"\",\"\",\"5000000\"");
+    assert_eq!(rl[33], "\"Cuối tháng\",\"\",\"\",\"1001000\",\"\",\"\",\"5000000\"");
+}

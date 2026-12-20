@@ -1,0 +1,289 @@
+//! Sổ quỹ cơ sở — desktop backend.
+//! `calc` = business rules (pure), `db` = SQLite, `service` = validated writes, `backup` = JSON/CSV,
+//! this file = Tauri commands the frontend calls.
+
+pub mod backup;
+pub mod calc;
+pub mod db;
+pub mod model;
+pub mod service;
+
+use model::*;
+use rusqlite::Connection;
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{Manager, State};
+
+pub struct AppState {
+    conn: Mutex<Connection>,
+    db_path: PathBuf,
+}
+
+type R<T> = Result<T, String>;
+
+fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
+fn today_iso() -> String {
+    today().format("%Y-%m-%d").to_string()
+}
+
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+fn lock<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+    s.conn.lock().map_err(|_| "Cơ sở dữ liệu đang bận, thử lại.".to_string())
+}
+
+fn load(conn: &Connection) -> R<(Vec<Tx>, Config)> {
+    Ok((db::all_tx(conn)?, db::get_config(conn)?))
+}
+
+fn write_file(path: &str, data: &[u8]) -> R<()> {
+    std::fs::write(path, data).map_err(|e| format!("Không ghi được file: {e}"))
+}
+
+// ---------- reads ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AppInfo {
+    today: String,
+    db_path: String,
+    categories: Vec<String>,
+    config: Config,
+}
+
+#[tauri::command]
+fn app_info(state: State<AppState>) -> R<AppInfo> {
+    let conn = lock(&state)?;
+    Ok(AppInfo {
+        today: today_iso(),
+        db_path: state.db_path.display().to_string(),
+        categories: db::get_categories(&conn)?,
+        config: db::get_config(&conn)?,
+    })
+}
+
+#[tauri::command]
+fn get_overview(state: State<AppState>) -> R<calc::Overview> {
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    Ok(calc::overview(&txs, &cfg, today()))
+}
+
+#[tauri::command]
+fn get_ledger(state: State<AppState>, month: String, q: String) -> R<calc::Ledger> {
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    Ok(calc::ledger(&txs, &cfg, Fund::Qcs, &month, &q, today()))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct WeeksView {
+    has_cfg: bool,
+    balance: Option<i64>,
+    weeks: Vec<calc::Week>,
+}
+
+#[tauri::command]
+fn get_weeks(state: State<AppState>) -> R<WeeksView> {
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    Ok(WeeksView {
+        has_cfg: cfg.q5.is_some(),
+        balance: calc::fund_balance(&txs, &cfg, Fund::Q5),
+        weeks: calc::build_weeks(&txs, &cfg),
+    })
+}
+
+#[tauri::command]
+fn get_refunds(state: State<AppState>) -> R<Vec<calc::RefundRow>> {
+    let (txs, _) = load(&*lock(&state)?)?;
+    Ok(calc::refund_rows(&txs, today()))
+}
+
+#[tauri::command]
+fn get_mua_ngoai(state: State<AppState>) -> R<Vec<calc::MuaNgoaiWeek>> {
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    Ok(calc::mua_ngoai_weeks(&txs, &cfg))
+}
+
+#[derive(Serialize)]
+struct ReportView {
+    qcs: Vec<calc::DayRow>,
+    q5: Vec<calc::DayRow>,
+}
+
+#[tauri::command]
+fn get_report(state: State<AppState>, month: String) -> R<ReportView> {
+    if !valid_month(&month) {
+        return Err("Chọn tháng.".into());
+    }
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    let days = calc::month_days(&month);
+    Ok(ReportView {
+        qcs: calc::fund_month(&txs, &cfg, Fund::Qcs, &days),
+        q5: calc::fund_month(&txs, &cfg, Fund::Q5, &days),
+    })
+}
+
+#[tauri::command]
+fn count_preview(state: State<AppState>, fund: Fund, date: String, qty: BTreeMap<String, i64>) -> R<calc::CountResult> {
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    Ok(calc::count_result(&txs, &cfg, fund, &date, &qty))
+}
+
+#[tauri::command]
+fn list_counts(state: State<AppState>) -> R<Vec<CashCount>> {
+    db::all_counts(&*lock(&state)?)
+}
+
+// ---------- writes ----------
+
+#[tauri::command]
+fn save_tx(state: State<AppState>, input: service::TxInput) -> R<Tx> {
+    service::save_tx(&mut *lock(&state)?, &input, &today_iso(), now_ms())
+}
+
+#[tauri::command]
+fn delete_tx(state: State<AppState>, id: String) -> R<()> {
+    db::delete_tx(&*lock(&state)?, &id)
+}
+
+#[tauri::command]
+fn refund(state: State<AppState>, id: String) -> R<Tx> {
+    let now = now_ms();
+    db::refund(&mut *lock(&state)?, &id, &today_iso(), &service::new_id(now), now)
+}
+
+/// Tick "Đã làm hồ sơ" for a whole week (cat = None) or one category of it.
+#[tauri::command]
+fn set_week_hoso(state: State<AppState>, week: String, cat: Option<String>, val: bool) -> R<usize> {
+    let mut conn = lock(&state)?;
+    let (txs, cfg) = load(&conn)?;
+    let ids = calc::hoso_scope(&txs, &cfg, &week, cat.as_deref());
+    db::set_hoso(&mut conn, &ids, val, &today_iso())
+}
+
+#[tauri::command]
+fn save_config(state: State<AppState>, config: Config) -> R<()> {
+    service::save_config(&mut *lock(&state)?, &config)
+}
+
+#[tauri::command]
+fn save_categories(state: State<AppState>, list: Vec<String>) -> R<Vec<String>> {
+    db::save_categories(&mut *lock(&state)?, &list)
+}
+
+#[tauri::command]
+fn save_count(state: State<AppState>, fund: Fund, date: String, qty: BTreeMap<String, i64>, reason: String) -> R<CashCount> {
+    service::save_count(&mut *lock(&state)?, fund, &date, &qty, &reason, now_ms())
+}
+
+// ---------- files ----------
+
+#[tauri::command]
+fn export_tx_csv(state: State<AppState>, path: String) -> R<usize> {
+    let txs = db::all_tx(&*lock(&state)?)?;
+    write_file(&path, backup::transactions_csv(&txs).as_bytes())?;
+    Ok(txs.len())
+}
+
+#[tauri::command]
+fn export_report_csv(state: State<AppState>, month: String, path: String) -> R<()> {
+    if !valid_month(&month) {
+        return Err("Chọn tháng.".into());
+    }
+    let (txs, cfg) = load(&*lock(&state)?)?;
+    write_file(&path, backup::report_csv(&txs, &cfg, &month).as_bytes())
+}
+
+#[tauri::command]
+fn backup_json(state: State<AppState>, path: String) -> R<usize> {
+    let conn = lock(&state)?;
+    let text = backup::export_json(&conn, &chrono::Utc::now().to_rfc3339())?;
+    write_file(&path, text.as_bytes())?;
+    Ok(db::all_tx(&conn)?.len())
+}
+
+fn read_backup(path: &str) -> R<backup::Parsed> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Không đọc được file: {e}"))?;
+    backup::parse(&text)
+}
+
+#[tauri::command]
+fn restore_preview(state: State<AppState>, path: String) -> R<backup::Preview> {
+    let p = read_backup(&path)?;
+    backup::preview(&*lock(&state)?, &p)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RestoreResult {
+    written: usize,
+    safety_copy: String,
+}
+
+/// Restore after the user confirmed the preview. The current database is copied first.
+#[tauri::command]
+fn restore_apply(state: State<AppState>, path: String) -> R<RestoreResult> {
+    let p = read_backup(&path)?;
+    let mut conn = lock(&state)?;
+    let dir = state.db_path.parent().map(|d| d.join("backups")).ok_or("Không tìm thấy thư mục dữ liệu.")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục sao lưu: {e}"))?;
+    let copy = dir.join(format!("truoc-khoi-phuc-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
+    db::snapshot(&conn, &copy)?;
+    let written = backup::apply(&mut conn, &p)?;
+    Ok(RestoreResult { written, safety_copy: copy.display().to_string() })
+}
+
+#[tauri::command]
+fn save_png(path: String, data: Vec<u8>) -> R<()> {
+    if !data.starts_with(b"\x89PNG") {
+        return Err("Dữ liệu hình không hợp lệ.".into());
+    }
+    write_file(&path, &data)
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let db_path = dir.join("so-quy.db");
+            let conn = db::open(&db_path).map_err(|e| -> Box<dyn std::error::Error> { e.into() })?;
+            app.manage(AppState { conn: Mutex::new(conn), db_path });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            get_overview,
+            get_ledger,
+            get_weeks,
+            get_refunds,
+            get_mua_ngoai,
+            get_report,
+            count_preview,
+            list_counts,
+            save_tx,
+            delete_tx,
+            refund,
+            set_week_hoso,
+            save_config,
+            save_categories,
+            save_count,
+            export_tx_csv,
+            export_report_csv,
+            backup_json,
+            restore_preview,
+            restore_apply,
+            save_png,
+        ])
+        .run(tauri::generate_context!())
+        .expect("không khởi động được ứng dụng");
+}
