@@ -42,6 +42,9 @@ fn amount_is_quantity_times_price() {
     let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 3, 12_000), "2026-12-10", 1).unwrap();
     assert_eq!(t.amount, 36_000);
     assert!(t.cho, "every Quỹ nóng chi waits for giải chi");
+    let mut qcs = input(TxType::Chi, Some(Fund::Qcs), 1, 12_000);
+    qcs.cho = true;
+    assert!(!service::save_tx(&mut c, &qcs, "2026-12-10", 1).unwrap().cho, "Quỹ cơ sở chi never waits for giải chi");
     let saved = db::get_tx(&c, &t.id).unwrap().unwrap();
     assert_eq!(saved, t);
 }

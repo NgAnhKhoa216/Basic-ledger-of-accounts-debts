@@ -3,8 +3,8 @@ import type { Fund, Step, Tx } from "./api";
 
 export const FUNDS: Record<Fund, string> = { qcs: "Quỹ cơ sở", q5: "Quỹ nóng" };
 export const FUNDS_DESC: Record<Fund, string> = {
-  qcs: "Tiền mặt của cơ sở, thu chi hằng ngày",
-  q5: "Quỹ 5 triệu, chi trước rồi chờ giải chi",
+  qcs: "Thu chi hằng ngày, không cần giải chi",
+  q5: "Thu chi theo tuần, chi trước rồi chờ giải chi",
 };
 export const MA_CS = "DBT";
 export const DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200];

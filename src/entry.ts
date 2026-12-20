@@ -52,7 +52,8 @@ function updateTotal(): void {
 }
 
 function updateChoVisibility(): void {
-  $("eChoWrap").hidden = !(entryType === "chi" && val("eFund") === "qcs");
+  // Quỹ cơ sở has no giải chi. Only an old row already marked "chờ" still shows the box.
+  $("eChoWrap").hidden = !(entryType === "chi" && val("eFund") === "qcs" && !!editing?.cho && !editing.daVe);
   $("eDoneWrap").hidden = entryType !== "chi";
 }
 
@@ -68,7 +69,7 @@ export function setEntryType(t: TxType): void {
   updateChoVisibility();
 }
 
-export function openEntry(t: Tx | null): void {
+export function openEntry(t: Tx | null, fund: Fund = "qcs"): void {
   editing = t;
   $("entryTitle").textContent = t ? "Sửa giao dịch" : "Ghi giao dịch";
   $("eErr").textContent = "";
@@ -81,7 +82,7 @@ export function openEntry(t: Tx | null): void {
   set("eDvt", t ? t.dvt : "");
   set("eAmount", t ? (t.dongia != null ? t.dongia : t.amount) : "");
   updateTotal();
-  set("eFund", t && t.fund ? t.fund : "qcs");
+  set("eFund", t && t.fund ? t.fund : fund);
   set("eFrom", t && t.from ? t.from : "qcs");
   set("eTo", t && t.to ? t.to : "q5");
   // A category that was renamed or deleted still shows on the row being edited.

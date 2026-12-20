@@ -123,7 +123,10 @@ pub fn build_tx(input: &TxInput, prev: Option<&Tx>, today: &str, now_ms: i64, id
         let fund = input.fund.ok_or("Chọn quỹ.")?;
         t.fund = Some(fund);
         t.danhmuc = input.danhmuc.trim().to_string();
-        t.cho = is_chi && (input.cho || fund == Fund::Q5);
+        // Only Quỹ nóng chi waits for giải chi. A Quỹ cơ sở chi marked "chờ" before this rule (HTML data)
+        // keeps the mark while it is edited, so nothing already waiting disappears.
+        let legacy_cho = input.cho && prev.is_some_and(|p| p.cho);
+        t.cho = is_chi && (fund == Fund::Q5 || legacy_cho);
     }
     if let Some(p) = prev {
         if !p.da_ve.is_empty() {

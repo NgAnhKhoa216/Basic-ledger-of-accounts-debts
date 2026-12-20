@@ -30,9 +30,11 @@ async function renderOverview(): Promise<void> {
         '<div class="kv"><span>Thu tháng này</span><span class="in">' + money(s.month.thu) + "</span>" +
         '<span>Chi tháng này</span><span class="out">' + money(s.month.chi) + "</span>" +
         "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" +
-        "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span></div>";
+        (s.fund === "q5" || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
     return '<article class="card"><div class="label">' + FUNDS[s.fund] + '</div><div class="small muted" style="margin-top:2px">' +
-      FUNDS_DESC[s.fund] + "</div>" + body + "</article>";
+      FUNDS_DESC[s.fund] + "</div>" + body +
+      '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-flow-new="' + s.fund + '">+ Ghi thu chi</button>' +
+      '<button class="btn" type="button" data-flow-open="' + s.fund + '">' + (s.fund === "q5" ? "Xem sổ theo tuần" : "Xem sổ thu chi") + "</button></div></article>";
   }).join("");
 
   document.getElementById("loanNote")?.remove();
@@ -230,6 +232,17 @@ function wire(): void {
   $("btnNew").addEventListener("click", () => openEntry(null));
   $("btnTransfer").addEventListener("click", () => { openEntry(null); setEntryType("chuyen"); });
   $("btnExport").addEventListener("click", () => void exportCSV());
+  // Two entry points: Quỹ cơ sở (thu chi hằng ngày, không giải chi) and Quỹ nóng (thu chi theo tuần).
+  $("fundCards").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-flow-new],[data-flow-open]");
+    if (!b) return;
+    if (b.dataset.flowNew) {
+      openEntry(null, b.dataset.flowNew as Fund);
+      return;
+    }
+    ledgerFund = b.dataset.flowOpen as Fund;
+    setTab("so");
+  });
   $("ledgerMonth").addEventListener("input", () => void safe(renderLedger()));
   $("ledgerQ").addEventListener("input", () => void safe(renderLedger()));
   $("ledgerFundSeg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {

@@ -81,6 +81,10 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 9. Giao dịch cùng ngày cùng `createdAt` (dữ liệu cũ) xếp theo id để thứ tự luôn cố định.
 10. **Tick "Giải chi" hỏi xác nhận** (số tiền, quỹ, khoản chi). Khi chạy thử, bấm đúp làm danh sách vẽ lại và lần bấm thứ hai
     tick nhầm sang dòng kế tiếp (HTML cũng bị). Hộp xác nhận chặn được việc này.
+11. **Hai luồng, hai dòng tiền riêng** (người dùng chốt 2026-12-20): Quỹ cơ sở = thu chi hằng ngày, **không giải chi**
+    (form không còn ô "Chờ giải chi" cho Quỹ cơ sở; Rust bỏ qua `cho` của chi Quỹ cơ sở mới; dòng cũ đã đánh dấu chờ thì giữ
+    cho đến khi giải chi xong). Quỹ nóng = thu chi theo tuần, chi nào cũng chờ giải chi. Tổng quan có 2 thẻ quỹ ở đầu trang,
+    mỗi thẻ có "+ Ghi thu chi" (điền sẵn quỹ) và nút vào sổ của quỹ đó (Quỹ nóng mở sổ gom theo tuần). Chuyển/mượn giữa hai quỹ vẫn giữ.
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.
