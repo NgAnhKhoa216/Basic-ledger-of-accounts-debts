@@ -2,7 +2,7 @@
 
 Ứng dụng desktop quản lý hai quỹ tiền mặt của một cơ sở: **Quỹ cơ sở** và **Quỹ nóng** (Quỹ 5 triệu).
 Ghi thu, chi, chuyển/mượn giữa hai quỹ, chờ giải chi, sổ quỹ nóng theo tuần, mua ngoài (xuất hình PNG),
-kiểm quỹ theo mệnh giá, báo cáo tháng, xuất CSV, sao lưu/khôi phục JSON.
+kiểm quỹ theo mệnh giá, báo cáo tháng, xuất CSV, sao lưu/khôi phục JSON và Excel.
 Dữ liệu lưu trong SQLite trên máy, chạy offline. Bản gốc dạng HTML: `reference/So-quy-co-so.html`.
 
 ## Cài đặt môi trường
@@ -32,13 +32,14 @@ Bản Windows phải build trên Windows (Tauri không hỗ trợ build chéo �
 - File database: `so-quy.db` trong thư mục dữ liệu ứng dụng
   (Linux `~/.local/share/vn.soquy.coso/`, Windows `%APPDATA%\vn.soquy.coso\`). Đường dẫn đầy đủ hiện ở tab **Dữ liệu**.
 - **Sao lưu**: tab Dữ liệu → "Sao lưu toàn bộ (JSON)".
-- **Khôi phục**: tab Dữ liệu → "Khôi phục từ file JSON". Đọc được cả file sao lưu của bản HTML cũ.
+- **Excel**: tab Dữ liệu → "Xuất Excel" (4 sheet: Giao dịch, Danh mục, Số dư đầu, Kiểm quỹ). Có thể sửa hoặc thêm dòng trong Excel rồi nhập lại; dòng để trống cột "Mã" là giao dịch mới.
+- **Khôi phục / nhập**: tab Dữ liệu → "Khôi phục / nhập file (JSON, Excel)". Đọc được cả file sao lưu của bản HTML cũ. Xem trước trước khi ghi, gộp theo mã, không xóa dòng nào.
   App kiểm tra file, cho xem trước số dòng mới/ghi đè, hỏi xác nhận, và chép database hiện tại vào `backups/` trước khi ghi.
   Khôi phục chỉ thêm hoặc ghi đè theo mã giao dịch, không xóa dòng nào.
 
 ## Cấu trúc
 ```
-src-tauri/src/   Rust: calc.rs (nghiệp vụ), db.rs (SQLite), service.rs (ghi có kiểm tra), backup.rs (JSON/CSV), lib.rs (lệnh Tauri)
+src-tauri/src/   Rust: calc.rs (nghiệp vụ), db.rs (SQLite), service.rs (ghi có kiểm tra), backup.rs (JSON/CSV), excel.rs (xuất/nhập .xlsx), lib.rs (lệnh Tauri)
 src-tauri/tests/ Test database, giải chi, sao lưu/khôi phục, CSV
 src/             Giao diện TypeScript, mỗi file một nhóm màn hình
 reference/       File HTML gốc

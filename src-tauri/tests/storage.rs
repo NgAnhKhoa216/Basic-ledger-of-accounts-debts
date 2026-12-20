@@ -1,6 +1,6 @@
 //! Database, write rules, giải chi, backup/restore. Each test uses its own database.
 
-use so_quy_lib::{backup, calc, db, model::*, service};
+use so_quy_lib::{backup, calc, db, excel, model::*, service};
 use std::collections::BTreeMap;
 
 fn input(kind: TxType, fund: Option<Fund>, qty: i64, dongia: i64) -> service::TxInput {
@@ -319,4 +319,72 @@ fn csv_files_are_excel_friendly() {
     assert_eq!(rl.len(), 1 + 1 + 31 + 1);
     assert_eq!(rl[1], "\"Đầu tháng\",\"\",\"\",\"1000000\",\"\",\"\",\"5000000\"");
     assert_eq!(rl[33], "\"Cuối tháng\",\"\",\"\",\"1001000\",\"\",\"\",\"5000000\"");
+}
+
+#[test]
+fn excel_round_trip_restores_identical_data() {
+    let mut src = setup();
+    let mut i = input(TxType::Chi, Some(Fund::Q5), 2, 15_000);
+    i.hoso = true;
+    let t = service::save_tx(&mut src, &i, "2026-12-10", 5).unwrap();
+    db::refund(&mut src, &t.id, "2026-12-12", "R", 6).unwrap();
+    let mut tr = input(TxType::Chuyen, None, 1, 300_000);
+    tr.from = Some(Fund::Qcs);
+    tr.to = Some(Fund::Q5);
+    service::save_tx(&mut src, &tr, "2026-12-11", 7).unwrap();
+    db::save_categories(&mut src, &["A".into(), "Thưởng".into()]).unwrap();
+    let mut qty = BTreeMap::new();
+    qty.insert("200".to_string(), 3);
+    service::save_count(&mut src, Fund::Q5, "2026-12-01", &qty, "lệch", 7).unwrap();
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("so-quy.xlsx");
+    let path = path.to_str().unwrap();
+    assert_eq!(excel::export(&src, path).unwrap(), 3);
+
+    let mut dst = db::open_in_memory();
+    let p = excel::parse(path, 99).unwrap();
+    backup::apply(&mut dst, &p).unwrap();
+    assert_eq!(db::all_tx(&dst).unwrap(), db::all_tx(&src).unwrap());
+    assert_eq!(db::get_config(&dst).unwrap(), db::get_config(&src).unwrap());
+    // Categories used by rows but missing from the list (incl. the giải chi THU) are added on import.
+    assert_eq!(db::get_categories(&dst).unwrap(), vec!["A", "Thưởng", "Mua ngoài / hàng hóa", "Thu khác"]);
+    assert_eq!(db::all_counts(&dst).unwrap(), db::all_counts(&src).unwrap());
+}
+
+#[test]
+fn excel_rows_typed_by_hand_are_read_and_checked() {
+    use rust_xlsxwriter::Workbook;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("tay.xlsx");
+    let write = |rows: &[[&str; 6]]| {
+        let mut wb = Workbook::new();
+        let ws = wb.add_worksheet().set_name("Giao dịch").unwrap();
+        for (c, h) in ["Ngày", "Loại", "Quỹ", "Đơn giá", "Số lượng", "Nội dung"].iter().enumerate() {
+            ws.write_string(0, c as u16, *h).unwrap();
+        }
+        for (r, row) in rows.iter().enumerate() {
+            for (c, v) in row.iter().enumerate() {
+                match v.parse::<f64>() {
+                    Ok(n) => ws.write_number(r as u32 + 1, c as u16, n).unwrap(),
+                    Err(_) => ws.write_string(r as u32 + 1, c as u16, *v).unwrap(),
+                };
+            }
+        }
+        wb.save(&path).unwrap();
+    };
+    // No "Mã", dd/mm/yyyy dates, fund and type by name, Thành tiền left out.
+    write(&[["05/12/2026", "Chi", "Quỹ nóng", "12000", "3", "Nước"], ["6/12/2026", "thu", "qcs", "50000", "", "Bán ve chai"]]);
+    let p = excel::parse(path.to_str().unwrap(), 1000).unwrap();
+    assert_eq!(p.txs.len(), 2);
+    assert!(p.categories.is_none() && p.cfg.is_none(), "missing sheets change nothing");
+    let chi = &p.txs[0];
+    assert_eq!((chi.date.as_str(), chi.kind, chi.fund, chi.amount, chi.qty), ("2026-12-05", TxType::Chi, Some(Fund::Q5), 36_000, 3));
+    assert_ne!(p.txs[0].id, p.txs[1].id);
+    assert_eq!(p.txs[1].date, "2026-12-06");
+
+    // A bad row names its Excel row and nothing is accepted.
+    write(&[["05/12/2026", "Chi", "Quỹ nóng", "12000", "1", "Nước"], ["31/02/2026", "Chi", "Quỹ nóng", "1000.5", "1", "Lỗi"]]);
+    let e = excel::parse(path.to_str().unwrap(), 1000).unwrap_err();
+    assert!(e.contains("dòng 3"), "{e}");
 }

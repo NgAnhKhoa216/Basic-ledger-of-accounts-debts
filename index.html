@@ -102,10 +102,11 @@
     <div class="grid2">
       <div class="card">
         <div class="label">Lưu trữ trên máy</div>
-        <p class="small muted" style="margin:6px 0 12px">Dữ liệu được lưu trong máy này (SQLite). Sao lưu ra file JSON để giữ thêm một bản, hoặc khôi phục từ file đã sao lưu (kể cả file của bản HTML cũ). Khôi phục chỉ thêm và ghi đè theo mã giao dịch, không xóa dòng nào.</p>
+        <p class="small muted" style="margin:6px 0 12px">Dữ liệu được lưu trong máy này (SQLite). Sao lưu ra file JSON hoặc Excel để giữ thêm một bản, rồi khôi phục từ file đó (kể cả file JSON của bản HTML cũ). File Excel có thể sửa hoặc thêm dòng trong Excel rồi nhập lại: dòng để trống cột “Mã” là giao dịch mới. Khôi phục chỉ thêm và ghi đè theo mã giao dịch, không xóa dòng nào.</p>
         <div class="row">
           <button class="btn primary" type="button" id="btnBackup">Sao lưu toàn bộ (JSON)</button>
-          <button class="btn" type="button" id="btnRestore">Khôi phục từ file JSON</button>
+          <button class="btn" type="button" id="btnXlsx">Xuất Excel</button>
+          <button class="btn" type="button" id="btnRestore">Khôi phục / nhập file (JSON, Excel)</button>
         </div>
         <div class="small muted" id="dataMsg" style="margin-top:10px;white-space:pre-line"></div>
         <div class="small muted" style="margin-top:10px">File dữ liệu: <span class="path" id="dbPath"></span></div>
@@ -226,7 +227,7 @@
       <div class="field" id="eToWrap" hidden><span>Đến quỹ</span>
         <select id="eTo"><option value="q5">Quỹ nóng</option><option value="qcs">Quỹ cơ sở</option></select>
       </div>
-      <label class="field" id="eCatWrap"><span>Danh mục</span><select id="eCat"></select></label>
+      <div class="field" id="eCatWrap"><span>Danh mục</span><select id="eCat" aria-label="Danh mục"></select><input type="text" id="eCatNew" maxlength="60" placeholder="Tên danh mục mới" aria-label="Tên danh mục mới" hidden style="margin-top:6px"></div>
       <label class="field" style="grid-column: 1 / -1"><span>Nội dung</span><input type="text" id="eContent" maxlength="200" placeholder="Ví dụ: Mua đồ cúng đầu năm"></label>
       <label class="field"><span>Người giao dịch</span><input type="text" id="eWho" maxlength="60"></label>
       <label class="field"><span>Ghi chú</span><input type="text" id="eNote" maxlength="200"></label>

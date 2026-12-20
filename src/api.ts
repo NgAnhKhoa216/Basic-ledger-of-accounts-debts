@@ -131,6 +131,7 @@ export const api = {
   exportTxCsv: (path: string) => invoke<number>("export_tx_csv", { path }),
   exportReportCsv: (month: string, path: string) => invoke<void>("export_report_csv", { month, path }),
   backupJson: (path: string) => invoke<number>("backup_json", { path }),
+  exportXlsx: (path: string) => invoke<number>("export_xlsx", { path }),
   restorePreview: (path: string) => invoke<RestorePreview>("restore_preview", { path }),
   restoreApply: (path: string) => invoke<{ written: number; safetyCopy: string }>("restore_apply", { path }),
   savePng: (path: string, data: number[]) => invoke<void>("save_png", { path, data }),

@@ -1,4 +1,4 @@
-// "Dữ liệu" tab: monthly report, CSV export, JSON backup and restore.
+// "Dữ liệu" tab: monthly report, CSV export, JSON/Excel backup and restore.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type DayRow } from "./api";
 import { resetCatDraft } from "./settings";
@@ -34,6 +34,8 @@ export async function renderReport(): Promise<void> {
 
 const CSV = [{ name: "CSV (Excel)", extensions: ["csv"] }];
 const JSON_F = [{ name: "File sao lưu JSON", extensions: ["json"] }];
+const XLSX_F = [{ name: "Excel", extensions: ["xlsx"] }];
+const RESTORE_F = [{ name: "Sao lưu JSON hoặc Excel", extensions: ["json", "xlsx"] }];
 const dataMsg = (t: string) => ($("dataMsg").textContent = t);
 
 async function exportReport(): Promise<void> {
@@ -70,6 +72,17 @@ async function backupData(): Promise<void> {
   }
 }
 
+async function exportXlsx(): Promise<void> {
+  const path = await save({ defaultPath: "so-quy-" + app.today + ".xlsx", filters: XLSX_F });
+  if (!path) return;
+  try {
+    const n = await api.exportXlsx(path);
+    dataMsg("Đã xuất " + n + " giao dịch ra Excel\n" + path);
+  } catch (e) {
+    dataMsg("Chưa xuất được: " + errText(e));
+  }
+}
+
 /** Ask before writing. Resolves true on "Đồng ý". */
 export function confirmDialog(title: string, html: string, yes = "Đồng ý"): Promise<boolean> {
   $("confirmTitle").textContent = title;
@@ -102,7 +115,7 @@ export function confirmDialog(title: string, html: string, yes = "Đồng ý"): 
 
 /** Read and check the file, show what will change, and restore only after the user agrees. */
 async function restoreData(): Promise<void> {
-  const picked = await open({ multiple: false, directory: false, filters: JSON_F });
+  const picked = await open({ multiple: false, directory: false, filters: RESTORE_F });
   if (!picked || Array.isArray(picked)) return;
   const path = picked;
   let p;
@@ -143,6 +156,7 @@ async function restoreData(): Promise<void> {
 
 export function wireData(): void {
   $("btnBackup").addEventListener("click", () => void backupData());
+  $("btnXlsx").addEventListener("click", () => void exportXlsx());
   $("btnRestore").addEventListener("click", () => void restoreData());
   $("btnRepCsv").addEventListener("click", () => void exportReport());
   $("repMonth").addEventListener("input", () => void renderReport());

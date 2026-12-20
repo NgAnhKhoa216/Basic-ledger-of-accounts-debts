@@ -238,6 +238,11 @@ fn parse_cfg(v: &Value) -> std::result::Result<Option<Config>, String> {
 pub fn parse(text: &str) -> Result<Parsed> {
     let text = text.trim_start_matches('\u{feff}');
     let d: Value = serde_json::from_str(text).map_err(|_| "File này không đọc được (không phải JSON).".to_string())?;
+    parse_value(&d)
+}
+
+/// Check a backup already read into JSON shape (from a JSON file or an Excel file). Nothing is written.
+pub fn parse_value(d: &Value) -> Result<Parsed> {
     let Some(gd) = d.get("giaodich").and_then(Value::as_array) else {
         return Err("File này không phải file sao lưu của app (thiếu danh sách giao dịch).".into());
     };
@@ -268,13 +273,18 @@ pub fn parse(text: &str) -> Result<Parsed> {
     for (i, r) in gd.iter().enumerate() {
         // The HTML restore skipped entries without id or data; do the same.
         let (Some(id), Some(Value::Object(o))) = (r.get("id").and_then(Value::as_str), r.get("data")) else { continue };
+        // Rows read from Excel carry their sheet row number, which the user can find.
+        let at = match o.get("_row") {
+            Some(r) => format!("Giao dịch, dòng {r}"),
+            None => format!("Giao dịch #{} (id {id})", i + 1),
+        };
         if !seen.insert(id.to_string()) {
-            errors.push(format!("Giao dịch #{} (id {id}): trùng id trong file", i + 1));
+            errors.push(format!("{at}: trùng id trong file"));
             continue;
         }
         match parse_tx(id, o) {
             Ok(t) => p.txs.push(t),
-            Err(e) => errors.push(format!("Giao dịch #{} (id {id}): {e}", i + 1)),
+            Err(e) => errors.push(format!("{at}: {e}")),
         }
     }
     if let Some(Value::Array(kq)) = d.get("kiemquy") {

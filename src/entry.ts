@@ -1,5 +1,6 @@
 // "Ghi giao dịch" sheet: create, edit and delete one transaction.
 import { api, type Fund, type Tx, type TxType } from "./api";
+import { resetCatDraft } from "./settings";
 import { app } from "./state";
 import { $, errText, money, show, toast, esc } from "./util";
 
@@ -10,7 +11,37 @@ let pendingDelete = false;
 const val = (id: string) => $<HTMLInputElement>(id).value;
 
 export function fillCategories(): void {
-  $("eCat").innerHTML = app.categories.map((c) => "<option>" + esc(c) + "</option>").join("");
+  $("eCat").innerHTML = app.categories.map((c) => "<option>" + esc(c) + "</option>").join("") +
+    '<option value="' + NEW_CAT + '">+ Tạo danh mục mới…</option>';
+  updateCatNew();
+}
+
+const NEW_CAT = "__new__";
+
+function updateCatNew(): void {
+  const on = val("eCat") === NEW_CAT;
+  $("eCatNew").hidden = !on;
+  if (!on) $<HTMLInputElement>("eCatNew").value = "";
+}
+
+/** The chosen category, or the typed name of a new one. */
+function pickedCategory(): string {
+  if (val("eCat") !== NEW_CAT) return val("eCat");
+  const name = val("eCatNew").trim();
+  if (!name) throw "Nhập tên danh mục mới.";
+  return name;
+}
+
+/** Called after the transaction is saved, so a refused entry adds nothing to the list.
+ *  A failure here must not keep the form open: saving again would write the row twice. */
+async function addCategory(name: string): Promise<void> {
+  if (!name || app.categories.includes(name)) return;
+  try {
+    app.categories = await api.saveCategories([...app.categories, name]);
+    resetCatDraft();
+  } catch (e) {
+    toast("Đã lưu giao dịch nhưng chưa thêm được danh mục: " + errText(e));
+  }
 }
 
 /** Preview only. The saved Thành tiền is computed again by Rust from the same two numbers. */
@@ -84,6 +115,7 @@ async function saveEntry(): Promise<void> {
   }
   btn.disabled = true;
   try {
+    const cat = isTransfer ? "" : pickedCategory();
     await api.saveTx({
       id: editing ? editing.id : null,
       date: val("eDate"),
@@ -95,12 +127,13 @@ async function saveEntry(): Promise<void> {
       dvt: val("eDvt"),
       dongia: Math.round(price),
       noidung: val("eContent"),
-      danhmuc: isTransfer ? "" : val("eCat"),
+      danhmuc: cat,
       nguoigd: val("eWho"),
       ghichu: val("eNote"),
       hoso: $<HTMLInputElement>("eDone").checked,
       cho: $<HTMLInputElement>("eCho").checked,
     });
+    await addCategory(cat);
     const wasEdit = !!editing;
     closeEntry();
     toast(wasEdit ? "Đã cập nhật" : "Đã lưu");
@@ -148,6 +181,10 @@ export function wireEntry(): void {
   $("eType").querySelectorAll("button").forEach((b) =>
     b.addEventListener("click", () => setEntryType(b.dataset.t as TxType)));
   $("eFund").addEventListener("change", updateChoVisibility);
+  $("eCat").addEventListener("change", () => {
+    updateCatNew();
+    if (val("eCat") === NEW_CAT) $("eCatNew").focus();
+  });
   $("eQty").addEventListener("input", updateTotal);
   $("eAmount").addEventListener("input", updateTotal);
 }

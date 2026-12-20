@@ -5,6 +5,7 @@
 pub mod backup;
 pub mod calc;
 pub mod db;
+pub mod excel;
 pub mod model;
 pub mod service;
 
@@ -209,7 +210,15 @@ fn backup_json(state: State<AppState>, path: String) -> R<usize> {
     Ok(db::all_tx(&conn)?.len())
 }
 
+#[tauri::command]
+fn export_xlsx(state: State<AppState>, path: String) -> R<usize> {
+    excel::export(&*lock(&state)?, &path)
+}
+
 fn read_backup(path: &str) -> R<backup::Parsed> {
+    if path.to_lowercase().ends_with(".xlsx") {
+        return excel::parse(path, chrono::Utc::now().timestamp_millis());
+    }
     let text = std::fs::read_to_string(path).map_err(|e| format!("Không đọc được file: {e}"))?;
     backup::parse(&text)
 }
@@ -287,6 +296,7 @@ pub fn run() {
             export_tx_csv,
             export_report_csv,
             backup_json,
+            export_xlsx,
             restore_preview,
             restore_apply,
             save_png,
