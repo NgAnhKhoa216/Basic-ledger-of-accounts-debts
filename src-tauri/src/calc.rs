@@ -212,7 +212,8 @@ pub fn stepper(t: &Tx, today: NaiveDate) -> Vec<Step> {
     if t.kind != TxType::Chi {
         return vec![];
     }
-    let age = days_since(&t.date, today);
+    // A row dated in the future has waited 0 days, not a negative number.
+    let age = days_since(&t.date, today).max(0);
     let hoso_sub = if t.hoso {
         if t.hoso_date.is_empty() { "Đã làm".to_string() } else { dmy(&t.hoso_date) }
     } else {

@@ -31,7 +31,7 @@ async function renderOverview(): Promise<void> {
         '<span>Chi tháng này</span><span class="out">' + money(s.month.chi) + "</span>" +
         "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" +
         (s.fund === "q5" || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
-    return '<article class="card"><div class="label">' + FUNDS[s.fund] + '</div><div class="small muted" style="margin-top:2px">' +
+    return '<article class="card fund lane-' + s.fund + '"><div class="label">' + FUNDS[s.fund] + '</div><div class="small muted" style="margin-top:2px">' +
       FUNDS_DESC[s.fund] + "</div>" + body +
       '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-flow-new="' + s.fund + '">+ Ghi thu chi</button>' +
       '<button class="btn" type="button" data-flow-open="' + s.fund + '">' + (s.fund === "q5" ? "Xem sổ theo tuần" : "Xem sổ thu chi") + "</button></div></article>";
@@ -198,9 +198,20 @@ async function renderTab(name: string): Promise<void> {
   if (name === "caidat") renderSettings();
 }
 
+/** Highlight the sidebar item for the open screen. "Sổ quỹ" appears twice, once per fund. */
+function markTabs(): void {
+  let title = "";
+  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => {
+    const on = b.dataset.tab === app.tab && (!b.dataset.fund || b.dataset.fund === ledgerFund);
+    b.setAttribute("aria-selected", String(on));
+    if (on) title = (b.dataset.fund ? (b.dataset.fund === "q5" ? "Quỹ nóng · " : "Quỹ cơ sở · ") : "") + b.textContent;
+  });
+  $("pageTitle").textContent = title;
+}
+
 function setTab(name: string): void {
   app.tab = name;
-  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  markTabs();
   TABS.forEach((p) => show("p-" + p, p === name));
   void safe(renderTab(name));
 }
@@ -227,7 +238,10 @@ function onRowClick(e: Event): void {
 }
 
 function wire(): void {
-  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab!)));
+  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.fund) ledgerFund = b.dataset.fund as Fund;
+    setTab(b.dataset.tab!);
+  }));
   document.querySelectorAll<HTMLElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.goto!)));
   $("btnNew").addEventListener("click", () => openEntry(null));
   $("btnTransfer").addEventListener("click", () => { openEntry(null); setEntryType("chuyen"); });
@@ -247,6 +261,7 @@ function wire(): void {
   $("ledgerQ").addEventListener("input", () => void safe(renderLedger()));
   $("ledgerFundSeg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
     ledgerFund = b.dataset.f as Fund;
+    markTabs();
     void safe(renderLedger());
   }));
   $("ledgerBody").addEventListener("click", (e) => {

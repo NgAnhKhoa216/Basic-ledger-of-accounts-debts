@@ -6,12 +6,38 @@
 <title>Sổ quỹ cơ sở</title>
 </head>
 <body>
+<div class="shell">
+<aside class="side">
+  <div class="brand">
+    <div class="brand-name">Sổ quỹ</div>
+    <div class="brand-sub">Cơ sở DBT · tính bằng đồng</div>
+  </div>
+  <nav class="nav" role="tablist" aria-label="Chức năng">
+    <button class="tab" role="tab" data-tab="tongquan" aria-selected="true">Tổng quan</button>
+    <div class="lane lane-qcs">
+      <div class="lane-name">Quỹ cơ sở</div>
+      <div class="lane-note">Thu chi hằng ngày</div>
+      <button class="tab" role="tab" data-tab="so" data-fund="qcs" aria-selected="false">Sổ thu chi</button>
+    </div>
+    <div class="lane lane-q5">
+      <div class="lane-name">Quỹ nóng</div>
+      <div class="lane-note">Thu chi theo tuần</div>
+      <button class="tab" role="tab" data-tab="so" data-fund="q5" aria-selected="false">Sổ theo tuần</button>
+      <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
+      <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Hồ sơ theo tuần</button>
+      <button class="tab" role="tab" data-tab="muangoai" aria-selected="false">Mua ngoài</button>
+    </div>
+    <div class="lane">
+      <div class="lane-name">Chung</div>
+      <button class="tab" role="tab" data-tab="kiem" aria-selected="false">Kiểm quỹ</button>
+      <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Số dư đầu và danh mục</button>
+      <button class="tab" role="tab" data-tab="dulieu" aria-selected="false">Dữ liệu</button>
+    </div>
+  </nav>
+</aside>
 <div class="wrap">
   <header class="top">
-    <div>
-      <h1>Sổ quỹ cơ sở</h1>
-      <div class="sub">Quỹ cơ sở và Quỹ nóng · đơn vị tính: đồng</div>
-    </div>
+    <h1 id="pageTitle">Tổng quan</h1>
     <div class="row">
       <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Đang mở dữ liệu…</span></span>
       <button class="btn" id="btnExport" type="button">Xuất CSV</button>
@@ -21,24 +47,14 @@
 
   <div id="banner" class="banner" hidden></div>
 
-  <nav class="tabs" role="tablist" aria-label="Chức năng">
-    <button class="tab" role="tab" data-tab="tongquan" aria-selected="true">Tổng quan</button>
-    <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ quỹ</button>
-    <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
-    <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Sổ quỹ nóng (theo tuần)</button>
-    <button class="tab" role="tab" data-tab="muangoai" aria-selected="false">Mua ngoài</button>
-    <button class="tab" role="tab" data-tab="dulieu" aria-selected="false">Dữ liệu</button>
-    <button class="tab" role="tab" data-tab="kiem" aria-selected="false">Kiểm quỹ</button>
-    <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Số dư đầu</button>
-  </nav>
 
   <!-- OVERVIEW -->
   <section class="panel" id="p-tongquan" role="tabpanel">
     <div class="grid2" id="fundCards"></div>
-    <div id="remindCard" class="card" hidden style="margin-top:14px"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn" type="button" id="btnTransfer">Chuyển / mượn giữa hai quỹ</button>
     </div>
+    <div id="remindCard" class="card" hidden style="margin-top:14px"></div>
     <div class="card" style="margin-top:14px">
       <div class="row spread"><h2 style="font-size:15px">Giao dịch gần đây</h2><button class="btn ghost small" type="button" data-goto="so">Xem sổ đầy đủ</button></div>
       <div id="recent" style="margin-top:8px"></div>
@@ -50,7 +66,7 @@
     <div class="card">
       <div class="row spread" style="margin-bottom:10px">
         <div class="label" id="ledgerTitle" style="font-size:16px;font-weight:700"></div>
-        <div class="seg" id="ledgerFundSeg" role="group" aria-label="Chọn sổ">
+        <div class="seg" id="ledgerFundSeg" role="group" aria-label="Chọn sổ" hidden>
           <button type="button" data-f="qcs" aria-pressed="true">Quỹ cơ sở</button>
           <button type="button" data-f="q5" aria-pressed="false">Quỹ nóng (theo tuần)</button>
         </div>
@@ -198,6 +214,7 @@
     </div>
     <p class="small muted" style="margin-top:12px">Số dư đầu là số tiền có tại ngày bắt đầu theo dõi. Giao dịch trước ngày này không được tính vào số dư.</p>
   </section>
+</div>
 </div>
 
 <!-- ENTRY SHEET -->
