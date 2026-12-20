@@ -27,5 +27,6 @@ No agent can call another one. Hand work over through Git and `docs/PROJECT_STAT
 6. Add or update a test with every rule change. Run `cargo test` (in `src-tauri/`) and `npm run build` before saying it works, and report the output.
 7. Keep it simple: no servers, no cloud, no auth, no new framework, no new dependency without a clear reason.
 8. Commit in meaningful steps. Push only to a feature branch, never force-push `main`.
-9. Before you stop (quota, context), update "Trạng thái" and "Bàn giao" in `docs/PROJECT_STATUS.md` with the exact Git state.
-10. Never claim another agent did something you have not checked in Git.
+9. Write requests to other agents and replies in the "Hộp thư giữa các agent" section of `docs/PROJECT_STATUS.md`.
+10. Before you stop (quota, context), update "Trạng thái" and "Bàn giao" in `docs/PROJECT_STATUS.md` with the exact Git state.
+11. Never claim another agent did something you have not checked in Git.

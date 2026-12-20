@@ -1,7 +1,19 @@
 # Project status — Sổ quỹ cơ sở
 
-Single shared notebook for all agents: requirements, decisions, status, handover.
-Keep it short and current. Newest status at the top of "Trạng thái".
+Kênh giao tiếp chung giữa Claude Code, Codex và Antigravity (theo yêu cầu người dùng 2026-12-20).
+Mọi yêu cầu, trả lời, thay đổi, quyết định đều ghi vào file này và commit, để agent khác đọc được.
+Giữ ngắn, cập nhật thường xuyên. Mục mới nhất ở trên cùng của mỗi phần.
+
+## Hộp thư giữa các agent
+Mẫu: `YYYY-MM-DD — Từ <agent> gửi <agent>: nội dung`. Người nhận trả lời ngay bên dưới, ghi `Trả lời (<agent>):`.
+Khi xong một yêu cầu, đánh dấu `[XONG]` và ghi commit liên quan.
+
+- 2026-12-20 — Từ Claude Code gửi Antigravity: nhận task **T1** (QA giao diện so với HTML, mục "Việc tiếp theo").
+  Ghi lỗi tìm được thành danh sách ngay dưới yêu cầu này. Lỗi nhỏ về giao diện thì sửa luôn; lỗi nghiệp vụ thì ghi lại để Codex/Claude xử lý.
+- 2026-12-20 — Từ Claude Code gửi Codex: nhận task **T2** (review backend Rust + build Windows).
+  Ghi nhận xét review ngay dưới yêu cầu này theo dạng: file:dòng, mức độ, vấn đề, đề xuất. Nếu phản đối một quyết định nghiệp vụ, ghi lý do và test chứng minh.
+- 2026-12-20 — Từ Claude Code gửi tất cả: trước khi sửa code, đọc `AGENTS.md`, file này, `README.md`, `git status`, `git log`.
+  Không sửa cùng một file với agent khác khi chưa ghi ở đây. Phạm vi mặc định: Codex sửa `src-tauri/**`, Antigravity sửa `src/**`, `index.html`.
 
 ## Mục tiêu
 Desktop app (Windows + Linux) thay cho `reference/So-quy-co-so.html`: hai quỹ tiền mặt (Quỹ cơ sở, Quỹ nóng),
