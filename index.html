@@ -6,7 +6,29 @@
 <title>Sổ quỹ cơ sở</title>
 </head>
 <body>
-<div class="shell">
+<!-- Start screen: pick the fund to work on. "Đổi quỹ" in the header comes back here. -->
+<main class="chooser" id="chooser">
+  <div class="chooser-box">
+    <h1>Chọn quỹ làm việc</h1>
+    <p class="muted">Mỗi quỹ là một dòng tiền riêng. Chọn quỹ để vào sổ của quỹ đó.</p>
+    <div class="chooser-grid">
+      <button class="pick lane-qcs" type="button" data-pick="qcs">
+        <span class="pick-badge" id="pickBadge-qcs" hidden></span>
+        <span class="pick-name">Quỹ cơ sở</span>
+        <span class="pick-note">Thu chi hằng ngày, không cần giải chi</span>
+        <span class="pick-bal num" id="pickBal-qcs"></span>
+      </button>
+      <button class="pick lane-q5" type="button" data-pick="q5">
+        <span class="pick-badge" id="pickBadge-q5" hidden></span>
+        <span class="pick-name">Quỹ nóng</span>
+        <span class="pick-note">Thu chi theo tuần, chi trước rồi chờ giải chi</span>
+        <span class="pick-bal num" id="pickBal-q5"></span>
+      </button>
+    </div>
+    <p class="small muted" id="pickHint">Số trên góc thẻ là số khoản cần theo dõi của quỹ đó.</p>
+  </div>
+</main>
+<div class="shell" id="shell" hidden>
 <aside class="side">
   <div class="brand">
     <div class="brand-name">Sổ quỹ</div>
@@ -40,6 +62,7 @@
     <h1 id="pageTitle">Tổng quan</h1>
     <div class="row">
       <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Đang mở dữ liệu…</span></span>
+      <button class="btn" id="btnSwitch" type="button">Đổi quỹ</button>
       <button class="btn" id="btnExport" type="button">Xuất CSV</button>
       <button class="btn primary" id="btnNew" type="button">+ Ghi giao dịch</button>
     </div>

@@ -4,7 +4,7 @@ import "@fontsource/be-vietnam-pro/500.css";
 import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "./styles.css";
-import { api, type Fund, type Week } from "./api";
+import { api, type Fund, type Tx, type Week } from "./api";
 import { renderCount, wireCount } from "./count";
 import { exportCSV, renderReport, wireData } from "./data";
 import { fillCategories, openEntry, setEntryType, wireEntry } from "./entry";
@@ -22,6 +22,10 @@ const TABS = ["tongquan", "so", "chott", "tuan", "muangoai", "dulieu", "kiem", "
 
 async function renderOverview(): Promise<void> {
   const o = await api.overview();
+  // Only the picked fund's items; a transfer shows in both funds.
+  const mine = (t: Tx) => !app.mode || t.fund === app.mode || t.from === app.mode || t.to === app.mode;
+  o.reminders = o.reminders.filter((r) => mine(r.t));
+  o.recent = o.recent.filter(mine);
   $("fundCards").innerHTML = o.funds.map((s) => {
     const body = !s.cfg
       ? '<p class="muted small" style="margin:14px 0 0">Chưa có số dư đầu. Vào mục “Số dư đầu” để nhập.</p>'
@@ -243,7 +247,9 @@ function wire(): void {
     setTab(b.dataset.tab!);
   }));
   document.querySelectorAll<HTMLElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.goto!)));
-  $("btnNew").addEventListener("click", () => openEntry(null));
+  $("btnNew").addEventListener("click", () => openEntry(null, app.mode || "qcs"));
+  document.querySelectorAll<HTMLElement>("[data-pick]").forEach((b) => b.addEventListener("click", () => enterFund(b.dataset.pick as Fund)));
+  $("btnSwitch").addEventListener("click", () => void showChooser());
   $("btnTransfer").addEventListener("click", () => { openEntry(null); setEntryType("chuyen"); });
   $("btnExport").addEventListener("click", () => void exportCSV());
   // Two entry points: Quỹ cơ sở (thu chi hằng ngày, không giải chi) and Quỹ nóng (thu chi theo tuần).
@@ -295,6 +301,36 @@ async function start(): Promise<void> {
   fillCategories();
   $<HTMLInputElement>("repMonth").value = app.today.slice(0, 7);
   $<HTMLInputElement>("cDate").value = app.today;
+  await showChooser();
+}
+
+/** Start screen: balance and number of open reminders per fund. */
+async function showChooser(): Promise<void> {
+  app.mode = null;
+  $("shell").hidden = true;
+  $("chooser").hidden = false;
+  try {
+    const o = await api.overview();
+    for (const s of o.funds) {
+      $("pickBal-" + s.fund).textContent = s.cfg ? money(s.balance) : "Chưa có số dư đầu";
+      const n = o.reminders.filter((r) => r.t.fund === s.fund).length;
+      const badge = $("pickBadge-" + s.fund);
+      badge.hidden = n === 0;
+      badge.textContent = String(n);
+    }
+  } catch (e) {
+    $("pickHint").textContent = errText(e);
+  }
+}
+
+/** Open the app for one fund: the sidebar and overview show only that fund (plus shared screens). */
+function enterFund(f: Fund): void {
+  app.mode = f;
+  document.body.dataset.mode = f;
+  ledgerFund = f;
+  $<HTMLSelectElement>("cFund").value = f;
+  $("chooser").hidden = true;
+  $("shell").hidden = false;
   setTab("tongquan");
 }
 
