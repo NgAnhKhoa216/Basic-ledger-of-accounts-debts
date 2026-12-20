@@ -52,7 +52,7 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 - Báo cáo tháng: những ngày trước ngày bắt đầu hiển thị bằng số dư đầu.
 - Tick "Đã làm hồ sơ" theo tuần/danh mục cũng đánh dấu cả khoản chuyển từ Quỹ nóng đi, và ghi lại ngày hồ sơ là hôm nay.
 - Tuần chỉ có tiền vào (không có khoản chi) nằm ở nhóm "đang chờ làm hồ sơ".
-- Xóa khoản chi đã giải chi (hoặc xóa THU giải chi) không tự xóa/sửa dòng kia. Xem "Câu hỏi mở".
+- Xóa khoản chi đã giải chi (hoặc xóa THU giải chi) không tự xóa/sửa dòng kia. **Người dùng đã chốt 2026-12-20: không tự xóa dòng THU.**
 
 ## Trạng thái
 **2026-12-20 — Claude Code**
@@ -83,7 +83,7 @@ Mỗi task độc lập, sửa đúng phạm vi file ghi bên cạnh. Báo kết
 - Khi người dùng có file JSON xuất từ bản HTML: khôi phục vào app, so số dư từng quỹ với HTML. Chênh lệch nào cũng phải giải thích được.
 
 ## Câu hỏi mở (cần người dùng quyết)
-- Xóa một khoản chi đã giải chi: có nên chặn, hay xóa luôn THU giải chi đi kèm? (Hiện tại: giữ như HTML, xóa riêng từng dòng.)
+- (không có)
 
 ## Bàn giao
 Khi dừng giữa chừng, ghi: việc đang làm, file đã sửa, thay đổi chưa commit (`git status`), test đã chạy + kết quả, vấn đề còn lại.
