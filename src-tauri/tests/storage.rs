@@ -233,8 +233,32 @@ fn bad_backup_is_refused_before_writing() {
     assert!(backup::parse(&bad_type).is_err());
     let dup = LEGACY.replace(r#""id": "aa2""#, r#""id": "aa1""#);
     assert!(backup::parse(&dup).is_err());
+    let bad_qty = LEGACY.replace("\"qty\": 3", "\"qty\": 0");
+    assert!(backup::parse(&bad_qty).unwrap_err().contains("số lượng phải từ 1"));
+    let wrong_amount = LEGACY.replace("150000.0", "150001.0");
+    assert!(backup::parse(&wrong_amount).unwrap_err().contains("không khớp đơn giá × số lượng"));
+    let mut dup_count: serde_json::Value = serde_json::from_str(LEGACY).unwrap();
+    let count = dup_count["kiemquy"][0].clone();
+    dup_count["kiemquy"].as_array_mut().unwrap().push(count);
+    let e = backup::parse(&dup_count.to_string()).unwrap_err();
+    assert!(e.contains("Kiểm quỹ") && e.contains("trùng id"), "{e}");
+    let wrong_count_id = LEGACY.replace("2026-11-05_qcs", "2026-11-06_qcs");
+    assert!(backup::parse(&wrong_count_id).unwrap_err().contains("không khớp ngày và quỹ"));
+    let mut bad_count_qty: serde_json::Value = serde_json::from_str(LEGACY).unwrap();
+    bad_count_qty["kiemquy"][0]["data"]["qty"]["500000"] = serde_json::json!(-1);
+    assert!(backup::parse(&bad_count_qty.to_string()).unwrap_err().contains("không được âm"));
     assert_eq!(db::all_tx(&c).unwrap().len(), 0);
     let _ = &mut c;
+}
+
+#[test]
+fn snapshot_never_overwrites_an_existing_safety_copy() {
+    let c = setup();
+    let dir = tempfile::tempdir().unwrap();
+    let dest = dir.path().join("existing.db");
+    std::fs::write(&dest, b"keep this backup").unwrap();
+    assert!(db::snapshot_new(&c, &dest).is_err());
+    assert_eq!(std::fs::read(&dest).unwrap(), b"keep this backup");
 }
 
 #[test]

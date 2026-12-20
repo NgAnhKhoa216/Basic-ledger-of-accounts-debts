@@ -234,8 +234,15 @@ fn restore_apply(state: State<AppState>, path: String) -> R<RestoreResult> {
     let mut conn = lock(&state)?;
     let dir = state.db_path.parent().map(|d| d.join("backups")).ok_or("Không tìm thấy thư mục dữ liệu.")?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục sao lưu: {e}"))?;
-    let copy = dir.join(format!("truoc-khoi-phuc-{}.db", chrono::Local::now().format("%Y%m%d-%H%M%S")));
-    db::snapshot(&conn, &copy)?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
+    let base = format!("truoc-khoi-phuc-{stamp}");
+    let mut copy = dir.join(format!("{base}.db"));
+    let mut suffix = 1_u32;
+    while copy.exists() {
+        copy = dir.join(format!("{base}-{suffix}.db"));
+        suffix += 1;
+    }
+    db::snapshot_new(&conn, &copy)?;
     let written = backup::apply(&mut conn, &p)?;
     Ok(RestoreResult { written, safety_copy: copy.display().to_string() })
 }

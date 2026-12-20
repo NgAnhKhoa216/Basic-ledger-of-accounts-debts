@@ -126,8 +126,17 @@ fn parse_tx(id: &str, o: &Map<String, Value>) -> std::result::Result<Tx, String>
     if amount <= 0 {
         return Err(format!("số tiền phải lớn hơn 0 ({amount})"));
     }
-    let qty = money(o.get("qty"), "Số lượng")?.unwrap_or(1).max(1);
+    let qty = money(o.get("qty"), "Số lượng")?.unwrap_or(1);
+    if qty < 1 {
+        return Err(format!("số lượng phải từ 1 trở lên ({qty})"));
+    }
     let dongia = money(o.get("dongia"), "Đơn giá")?;
+    if let Some(price) = dongia {
+        let calculated = price.checked_mul(qty).ok_or("thành tiền quá lớn")?;
+        if calculated != amount {
+            return Err(format!("thành tiền {amount} không khớp đơn giá × số lượng ({calculated})"));
+        }
+    }
     let (f, from, to) = (fund(o, "fund")?, fund(o, "from")?, fund(o, "to")?);
     match kind {
         TxType::Chuyen => {
@@ -172,11 +181,25 @@ fn parse_count(id: &str, o: &Map<String, Value>) -> std::result::Result<CashCoun
         return Err(format!("ngày “{date}” không hợp lệ"));
     }
     let f = fund(o, "fund")?.ok_or("thiếu quỹ")?;
+    let expected_id = format!("{date}_{}", f.code());
+    if id != expected_id {
+        return Err(format!("mã kiểm quỹ không khớp ngày và quỹ (cần {expected_id})"));
+    }
     let mut qty = BTreeMap::new();
     if let Some(Value::Object(q)) = o.get("qty") {
         for (k, v) in q {
-            qty.insert(k.clone(), money(Some(v), "Số tờ")?.unwrap_or(0));
+            let denomination = k.parse::<i64>().ok();
+            if !denomination.is_some_and(|d| DENOMS.contains(&d)) {
+                return Err(format!("mệnh giá “{k}” không hợp lệ"));
+            }
+            let count = money(Some(v), "Số tờ")?.unwrap_or(0);
+            if count < 0 {
+                return Err(format!("số tờ mệnh giá {k} không được âm"));
+            }
+            qty.insert(k.clone(), count);
         }
+    } else if o.get("qty").is_some() {
+        return Err("danh sách số tờ không hợp lệ".into());
     }
     let need = |k: &str| -> std::result::Result<i64, String> { money(o.get(k), k)?.ok_or(format!("thiếu {k}")) };
     Ok(CashCount {
@@ -255,8 +278,13 @@ pub fn parse(text: &str) -> Result<Parsed> {
         }
     }
     if let Some(Value::Array(kq)) = d.get("kiemquy") {
+        let mut seen = std::collections::HashSet::new();
         for (i, r) in kq.iter().enumerate() {
             let (Some(id), Some(Value::Object(o))) = (r.get("id").and_then(Value::as_str), r.get("data")) else { continue };
+            if !seen.insert(id.to_string()) {
+                errors.push(format!("Kiểm quỹ #{} (id {id}): trùng id trong file", i + 1));
+                continue;
+            }
             match parse_count(id, o) {
                 Ok(c) => p.counts.push(c),
                 Err(e) => errors.push(format!("Kiểm quỹ #{} (id {id}): {e}", i + 1)),

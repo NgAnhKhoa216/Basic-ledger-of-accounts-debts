@@ -23,8 +23,9 @@ Sau đó, trong thư mục repo: `npm ci`
 | Test nghiệp vụ + database | `cd src-tauri && cargo test` |
 | Kiểm tra TypeScript + build giao diện | `npm run build` |
 | Build bản cài đặt | `npm run tauri build` → `src-tauri/target/release/bundle/` (Linux: `.deb`, `.AppImage`; Windows: `.exe` NSIS, `.msi`) |
+| Build Windows NSIS `.exe` | `npm run build:windows` (chạy trên Windows với Rust target MSVC) |
 
-Bản Windows phải build trên Windows (Tauri không hỗ trợ build chéo ổn định cho MSI/NSIS).
+Bản Windows phải build trên Windows (Tauri không hỗ trợ build chéo ổn định cho MSI/NSIS). Cài Rust stable với target `x86_64-pc-windows-msvc`, Node.js 20+ và Visual Studio Build Tools với workload **Desktop development with C++**, rồi chạy `npm ci` và `npm run build:windows`. Lệnh tạo NSIS installer; để build thêm MSI, chạy `npm run tauri build -- --bundles msi` trên Windows.
 
 ## Dữ liệu
 - File database: `so-quy.db` trong thư mục dữ liệu ứng dụng

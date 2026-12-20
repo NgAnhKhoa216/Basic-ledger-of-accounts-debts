@@ -113,6 +113,15 @@ pub fn snapshot(conn: &Connection, dest: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Create a safety copy without ever removing an existing file.
+pub fn snapshot_new(conn: &Connection, dest: &Path) -> Result<()> {
+    if dest.exists() {
+        return Err(format!("File sao lưu đã tồn tại, giữ nguyên file cũ: {}", dest.display()));
+    }
+    conn.execute("VACUUM INTO ?1", params![dest.to_string_lossy()]).map_err(err)?;
+    Ok(())
+}
+
 // ---------- transactions ----------
 
 const TX_COLS: &str = "id, date, type, fund, from_fund, to_fund, amount, qty, dvt, dongia, noidung, danhmuc, \
