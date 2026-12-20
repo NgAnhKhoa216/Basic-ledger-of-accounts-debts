@@ -81,8 +81,8 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 **2026-12-20 — Codex (T2 review) — REVIEW XONG, WINDOWS BUILD CÒN CHỜ WINDOWS HOST**
 - Backend review: không phát hiện sai khác chắc chắn trong logic balance/refund/week/count/report so với quyết định nghiệp vụ đã ghi. Sửa restore validation tại `src-tauri/src/backup.rs`: từ chối qty < 1, amount không khớp qty × đơn giá, mệnh giá không hợp lệ/số tờ âm, ID kiểm quỹ không khớp ngày/quỹ và ID kiểm quỹ trùng. `db::snapshot_new` không xóa/ghi đè file đích cho restore safety copy; migration vẫn dùng `snapshot` như cũ. Restore dùng timestamp mili giây và hậu tố cho bản safety copy. Thêm test trong `src-tauri/tests/storage.rs`.
 - Windows: NSIS per-user Vietnamese/English + language selector; `npm run build:windows` chọn NSIS. Không tạo artifact: host Linux thiếu `npm`, `node`, `rustc`, `cargo`, Wine và NSIS. `cargo test`, `cargo clippy --all-targets` exit 127 (`cargo: command not found`); `npm run build` và `npm run build:windows` exit 127 (`npm: command not found`). JSON parse và `git diff --check` pass. Cần Windows MSVC runner/máy thật để chạy suite, build, cài và mở thử; chưa tuyên bố Windows build thành công.
-- Các thay đổi chưa commit trong `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts` đã xuất hiện song song; Codex không sửa các file này và giữ nguyên diff.
-- Git: nhánh `claude/project-thread-rmnj8k` theo dõi origin tại `e4d8604`; chưa commit. Thay đổi hiện có: `README.md`, `docs/PROJECT_STATUS.md`, `package.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tests/storage.rs`, `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`.
+- Các thay đổi UI của Antigravity trong `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts` được commit trong `43d40d0`; Codex không sửa các file này.
+- Git: T2 backend/config/README đã commit và push trong `8117a3a`; mailbox/status T2 nằm trong `43d40d0`. Nhánh `claude/project-thread-rmnj8k` đã đồng bộ với origin; working tree sạch sau push.
 
 **2026-12-20 — Antigravity (Task T1: QA giao diện & sửa lỗi nhỏ trong `src/`) — ĐÃ SỬA CODE, CHỜ `npm run build` + CHẠY THỬ**
 - Branch: `claude/project-thread-rmnj8k` (`e4d8604`). Không sửa `src-tauri/**`.
@@ -150,7 +150,7 @@ Khi dừng giữa chừng, ghi: việc đang làm, file đã sửa, thay đổi 
 
 **Codex — bàn giao T2 hiện tại (2026-12-20)**
 - Đang làm: review backend hoàn tất; Windows build chờ Windows MSVC host. Không push/merge.
-- Thay đổi Codex: `README.md`, `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tests/storage.rs`, `docs/PROJECT_STATUS.md`.
-- Thay đổi khác đã giữ nguyên: `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`.
+- Thay đổi Codex đã commit/push trong `8117a3a`: `README.md`, `package.json`, `src-tauri/tauri.conf.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tests/storage.rs`.
+- Ghi chú task T2 trong `docs/PROJECT_STATUS.md` được đưa lên nhánh trong commit `43d40d0`; UI Antigravity cũng được commit trong `43d40d0`.
 - Kiểm tra: JSON parse OK, `git diff --check` pass; `cargo test`, `cargo clippy --all-targets`, `npm run build`, `npm run build:windows` không chạy vì thiếu `cargo`/`npm` (exit 127). Không có installer artifact.
-- Git chính xác: `## claude/project-thread-rmnj8k...origin/claude/project-thread-rmnj8k`; modified: `README.md`, `docs/PROJECT_STATUS.md`, `package.json`, `src-tauri/src/backup.rs`, `src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tests/storage.rs`, `src/count.ts`, `src/data.ts`, `src/entry.ts`, `src/settings.ts`, `src/weeks.ts`; không có thay đổi staged.
+- Git: branch `claude/project-thread-rmnj8k`, đồng bộ với `origin/claude/project-thread-rmnj8k`; working tree sạch sau các commit/push trên.
