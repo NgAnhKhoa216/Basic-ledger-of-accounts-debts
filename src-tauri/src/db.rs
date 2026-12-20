@@ -213,53 +213,89 @@ pub fn delete_tx(conn: &Connection, id: &str) -> Result<()> {
 /// Giải chi: write the THU and mark the chi as paid back, both or neither.
 /// Refuses a chi that is already paid back, so a double click cannot write two THU rows.
 pub fn refund(conn: &mut Connection, chi_id: &str, today: &str, new_id: &str, now_ms: i64) -> Result<Tx> {
+    let orig = get_tx(conn, chi_id)?.ok_or("Không tìm thấy khoản chi này.")?;
+    let noidung = format!("Giải chi: {}", orig.noidung);
+    let ghichu = format!("Hoàn cho khoản chi ngày {}", crate::calc::dmy(&orig.date));
+    refund_many(conn, &[chi_id.to_string()], &noidung, &ghichu, today, new_id, now_ms)
+}
+
+/// Giải chi several chi at once: one THU for their total, every chi marked paid back, all in one transaction.
+/// Any chi that is not waiting (or was paid back meanwhile) stops the whole thing.
+pub fn refund_many(
+    conn: &mut Connection,
+    chi_ids: &[String],
+    noidung: &str,
+    ghichu: &str,
+    today: &str,
+    new_id: &str,
+    now_ms: i64,
+) -> Result<Tx> {
+    if chi_ids.is_empty() {
+        return Err("Chưa chọn khoản chi nào.".into());
+    }
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(err)?;
-    let orig = get_tx(&tx, chi_id)?.ok_or("Không tìm thấy khoản chi này.")?;
-    if orig.kind != TxType::Chi {
-        return Err("Chỉ giải chi được cho khoản chi.".into());
+    let mut items = vec![];
+    for id in chi_ids {
+        if items.iter().any(|t: &Tx| &t.id == id) {
+            return Err("Một khoản chi bị chọn hai lần.".into());
+        }
+        let orig = get_tx(&tx, id)?.ok_or("Không tìm thấy khoản chi này.")?;
+        if orig.kind != TxType::Chi {
+            return Err("Chỉ giải chi được cho khoản chi.".into());
+        }
+        if !orig.da_ve.is_empty() {
+            return Err(format!("Khoản “{}” đã được giải chi ngày {}.", orig.noidung, crate::calc::dmy(&orig.da_ve)));
+        }
+        if !crate::calc::is_waiting(&orig) {
+            return Err(format!("Khoản “{}” không ở trạng thái chờ giải chi.", orig.noidung));
+        }
+        if items.first().is_some_and(|f: &Tx| f.fund != orig.fund) {
+            return Err("Các khoản giải chi cùng lúc phải thuộc cùng một quỹ.".into());
+        }
+        items.push(orig);
     }
-    if !orig.da_ve.is_empty() {
-        return Err(format!("Khoản này đã được giải chi ngày {}.", crate::calc::dmy(&orig.da_ve)));
-    }
-    if !crate::calc::is_waiting(&orig) {
-        return Err("Khoản này không ở trạng thái chờ giải chi.".into());
+    let mut amount: i64 = 0;
+    for t in &items {
+        amount = amount.checked_add(t.amount).ok_or("Tổng tiền quá lớn.")?;
     }
     let incoming = Tx {
         id: new_id.to_string(),
         date: today.to_string(),
         kind: TxType::Thu,
-        fund: orig.fund,
+        fund: items[0].fund,
         from: None,
         to: None,
-        amount: orig.amount,
+        amount,
         qty: 1,
         dvt: String::new(),
         dongia: None,
-        noidung: format!("Giải chi: {}", orig.noidung),
+        noidung: noidung.to_string(),
         danhmuc: "Thu khác".into(),
-        nguoigd: orig.nguoigd.clone(),
-        ghichu: format!("Hoàn cho khoản chi ngày {}", crate::calc::dmy(&orig.date)),
+        nguoigd: if items.len() == 1 { items[0].nguoigd.clone() } else { String::new() },
+        ghichu: ghichu.to_string(),
         hoso: true,
         hoso_date: String::new(),
         cho: false,
         da_ve: String::new(),
-        ve_ref: orig.id.clone(),
+        ve_ref: chi_ids.join(","),
         created_at: now_ms,
     };
     if get_tx(&tx, new_id)?.is_some() {
         return Err("Trùng mã giao dịch, thử lại.".into());
     }
     put_tx(&tx, &incoming)?;
-    let n = tx
-        .execute(
-            "UPDATE transactions SET cho = 0, da_ve = ?2, ve_ref = ?3 WHERE id = ?1 AND da_ve = ''",
-            params![chi_id, today, new_id],
-        )
-        .map_err(err)?;
-    if n != 1 {
-        return Err("Khoản này vừa được giải chi.".into());
+    for id in chi_ids {
+        let n = tx
+            .execute(
+                "UPDATE transactions SET cho = 0, da_ve = ?2, ve_ref = ?3 WHERE id = ?1 AND da_ve = ''",
+                params![id, today, new_id],
+            )
+            .map_err(err)?;
+        if n != 1 {
+            return Err("Có khoản vừa được giải chi, chưa ghi gì.".into());
+        }
     }
     tx.commit().map_err(err)?;
     Ok(incoming)

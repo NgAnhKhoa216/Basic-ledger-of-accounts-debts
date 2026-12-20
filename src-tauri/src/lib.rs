@@ -101,9 +101,9 @@ fn get_weeks(state: State<AppState>) -> R<WeeksView> {
 }
 
 #[tauri::command]
-fn get_refunds(state: State<AppState>) -> R<Vec<calc::RefundRow>> {
+fn get_refunds(state: State<AppState>) -> R<Vec<calc::RefundGroup>> {
     let (txs, _) = load(&*lock(&state)?)?;
-    Ok(calc::refund_rows(&txs, today()))
+    Ok(calc::refund_groups(&txs, today()))
 }
 
 #[tauri::command]
@@ -158,6 +158,21 @@ fn delete_tx(state: State<AppState>, id: String) -> R<()> {
 fn refund(state: State<AppState>, id: String) -> R<Tx> {
     let now = now_ms();
     db::refund(&mut *lock(&state)?, &id, &today_iso(), &service::new_id(now), now)
+}
+
+/// Giải chi one group ("Mua ngoài ngày 15/12 - 20/12" or "Quỹ nóng ngày …") with a single THU.
+#[tauri::command]
+fn refund_group(state: State<AppState>, ids: Vec<String>) -> R<Tx> {
+    let mut conn = lock(&state)?;
+    let txs = db::all_tx(&conn)?;
+    let items: Vec<&Tx> = ids.iter().filter_map(|id| txs.iter().find(|t| &t.id == id)).collect();
+    let first = items.first().ok_or("Không tìm thấy khoản chi này.")?;
+    let name = calc::refund_group_name(first);
+    let name = if items.iter().all(|t| calc::refund_group_name(t) == name) { name } else { first.fund.map(Fund::name).unwrap_or("") };
+    let noidung = format!("Giải chi {}", calc::group_label(name, &items));
+    let ghichu = format!("Hoàn {} khoản chi", ids.len());
+    let now = now_ms();
+    db::refund_many(&mut conn, &ids, &noidung, &ghichu, &today_iso(), &service::new_id(now), now)
 }
 
 /// Tick "Đã làm hồ sơ" for a whole week (cat = None) or one category of it.
@@ -289,6 +304,7 @@ pub fn run() {
             save_tx,
             delete_tx,
             refund,
+            refund_group,
             set_week_hoso,
             save_config,
             save_categories,

@@ -391,3 +391,42 @@ fn excel_rows_typed_by_hand_are_read_and_checked() {
     let e = excel::parse(path.to_str().unwrap(), 1000).unwrap_err();
     assert!(e.contains("dòng 3"), "{e}");
 }
+
+#[test]
+fn giai_chi_groups_split_mua_ngoai_and_pay_back_with_one_thu() {
+    let mut c = setup();
+    let mut day = |date: &str, cat: &str, price: i64, now: i64| {
+        let mut i = input(TxType::Chi, Some(Fund::Q5), 1, price);
+        i.date = date.into();
+        i.danhmuc = cat.into();
+        service::save_tx(&mut c, &i, "2026-12-20", now).unwrap()
+    };
+    // Week of 14/12: two mua ngoài, one other. Week of 07/12: one mua ngoài.
+    day("2026-12-15", "Mua ngoài / hàng hóa", 30_000, 1);
+    day("2026-12-18", "Mua ngoài / hàng hóa", 20_000, 2);
+    day("2026-12-16", "Ship / vận chuyển", 50_000, 3);
+    day("2026-12-09", "Mua ngoài / hàng hóa", 10_000, 4);
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let groups = calc::refund_groups(&db::all_tx(&c).unwrap(), today);
+    let labels: Vec<(&str, i64)> = groups.iter().map(|g| (g.label.as_str(), g.total)).collect();
+    assert_eq!(
+        labels,
+        vec![("Mua ngoài ngày 09/12", 10_000), ("Mua ngoài ngày 15/12 - 18/12", 50_000), ("Quỹ nóng ngày 16/12", 50_000)]
+    );
+
+    let g = &groups[1];
+    let before = calc::fund_balance(&db::all_tx(&c).unwrap(), &db::get_config(&c).unwrap(), Fund::Q5);
+    let thu = db::refund_many(&mut c, &g.ids, "Giải chi Mua ngoài ngày 15/12 - 18/12", "Hoàn 2 khoản chi", "2026-12-20", "G1", 9).unwrap();
+    assert_eq!((thu.amount, thu.kind, thu.fund), (50_000, TxType::Thu, Some(Fund::Q5)));
+    let txs = db::all_tx(&c).unwrap();
+    for id in &g.ids {
+        let chi = txs.iter().find(|t| &t.id == id).unwrap();
+        assert_eq!((chi.da_ve.as_str(), chi.ve_ref.as_str()), ("2026-12-20", "G1"));
+    }
+    let after = calc::fund_balance(&txs, &db::get_config(&c).unwrap(), Fund::Q5);
+    assert_eq!(after.unwrap() - before.unwrap(), 50_000);
+    assert_eq!(calc::refund_groups(&txs, today).len(), 2);
+    // Paying the same group again writes nothing.
+    assert!(db::refund_many(&mut c, &g.ids, "x", "x", "2026-12-20", "G2", 10).is_err());
+    assert!(db::get_tx(&c, "G2").unwrap().is_none());
+}

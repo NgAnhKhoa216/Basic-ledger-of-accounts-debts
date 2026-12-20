@@ -252,15 +252,9 @@ pub fn add_days(date: &str, n: i64) -> String {
     parse(date).map(|d| iso(d + Duration::days(n))).unwrap_or_default()
 }
 
-/// "01→04/12" style range.
+/// "01/12 - 04/12" style range ("04/12" when both ends are the same day), as in the giải chi labels.
 pub fn short_range(a: &str, b: &str) -> String {
-    let pa: Vec<&str> = a.split('-').collect();
-    let pb: Vec<&str> = b.split('-').collect();
-    if pa.len() != 3 || pb.len() != 3 {
-        return format!("{a}→{b}");
-    }
-    let d1 = if pa[1] == pb[1] { pa[2].to_string() } else { format!("{}/{}", pa[2], pa[1]) };
-    format!("{d1}→{}/{}", pb[2], pb[1])
+    if a == b { dd_mm(a) } else { format!("{} - {}", dd_mm(a), dd_mm(b)) }
 }
 
 pub fn is_mua_ngoai(t: &Tx) -> bool {
@@ -633,6 +627,62 @@ pub fn overview(txs: &[Tx], cfg: &Config, today: NaiveDate) -> Overview {
 pub struct RefundRow {
     pub t: Tx,
     pub steps: Vec<Step>,
+}
+
+/// Name of the giải chi group a chi belongs to: Quỹ nóng splits "Mua ngoài" from everything else.
+pub fn refund_group_name(t: &Tx) -> &'static str {
+    if is_mua_ngoai(t) {
+        "Mua ngoài"
+    } else {
+        t.fund.map(Fund::name).unwrap_or("Khác")
+    }
+}
+
+fn dd_mm(iso: &str) -> String {
+    let p: Vec<&str> = iso.split('-').collect();
+    if p.len() == 3 { format!("{}/{}", p[2], p[1]) } else { iso.to_string() }
+}
+
+/// "Mua ngoài ngày 15/12 - 20/12" from the first and last date of the group.
+pub fn group_label(name: &str, items: &[&Tx]) -> String {
+    let first = items.iter().map(|t| t.date.as_str()).min().unwrap_or("");
+    let last = items.iter().map(|t| t.date.as_str()).max().unwrap_or("");
+    format!("{name} ngày {}", short_range(first, last))
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RefundGroup {
+    pub label: String,
+    pub fund: Option<Fund>,
+    pub total: i64,
+    pub ids: Vec<String>,
+    pub rows: Vec<RefundRow>,
+}
+
+/// Waiting chi grouped per week and per group name, oldest first. Each group is paid back with one THU.
+pub fn refund_groups(txs: &[Tx], today: NaiveDate) -> Vec<RefundGroup> {
+    let mut keys: Vec<(String, &'static str, Option<Fund>)> = vec![];
+    let mut members: Vec<Vec<&Tx>> = vec![];
+    for t in pending_refunds(txs) {
+        let k = (week_key(&t.date), refund_group_name(t), t.fund);
+        match keys.iter().position(|x| *x == k) {
+            Some(i) => members[i].push(t),
+            None => {
+                keys.push(k);
+                members.push(vec![t]);
+            }
+        }
+    }
+    keys.into_iter()
+        .zip(members)
+        .map(|((_, name, fund), items)| RefundGroup {
+            label: group_label(name, &items),
+            fund,
+            total: items.iter().map(|t| t.amount).sum(),
+            ids: items.iter().map(|t| t.id.clone()).collect(),
+            rows: items.iter().map(|t| RefundRow { t: (*t).clone(), steps: stepper(t, today) }).collect(),
+        })
+        .collect()
 }
 
 pub fn refund_rows(txs: &[Tx], today: NaiveDate) -> Vec<RefundRow> {

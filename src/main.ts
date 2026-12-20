@@ -4,14 +4,14 @@ import "@fontsource/be-vietnam-pro/500.css";
 import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "./styles.css";
-import { api, type Fund, type Tx, type Week } from "./api";
+import { api, type Fund, type Tx, type Week, type WeekItem } from "./api";
 import { renderCount, wireCount } from "./count";
 import { exportCSV, renderReport, wireData } from "./data";
 import { fillCategories, openEntry, setEntryType, wireEntry } from "./entry";
 import { renderSettings, wireSettings } from "./settings";
 import { app } from "./state";
 import {
-  $, dm, dmy, errText, esc, FUNDS, FUNDS_DESC, hosoTag, MA_CS, money, nd, num, remember, show, shown, signed,
+  $, dm, dmy, errText, esc, FUNDS, FUNDS_DESC, hosoTag, money, nd, num, remember, show, shown, signed,
   statusTag, stepper,
 } from "./util";
 import { renderCho, renderMuaNgoai, renderTuan, wireWeeks } from "./weeks";
@@ -145,32 +145,37 @@ async function renderLedgerWeeks(): Promise<void> {
     const note = !w.outs ? "" : w.unpaid
       ? '<span class="tag chuyen">Chưa hồ sơ ' + money(w.unpaid) + "</span>"
       : '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>';
-    const label = w.outs ? "Mua ngoài từ ngày " : "Thu từ ngày ";
     rows.push('<tr class="weekrow"><td class="num"><b>' + dmy(w.endDate) + "</b></td>" +
-      "<td>" + esc(label + dm(w.first) + " đến " + dm(w.last)) + ' <span class="small muted">· ' + w.outs + " khoản chi</span></td>" +
+      "<td><b>" + esc("Tuần " + dm(w.key) + " - " + dm(w.endDate)) + '</b> <span class="small muted">· ' + w.items.length + " dòng</span></td>" +
       '<td class="r in">' + (w.thu ? money(w.thu) : "") + "</td>" +
       '<td class="r out">' + (w.chi ? money(w.chi) : "") + "</td>" +
       '<td class="r ' + (w.thu - w.chi >= 0 ? "in" : "out") + '"><b>' + signed(w.thu - w.chi) + "</b></td>" +
       "<td></td><td>" + note + "</td>" +
       '<td><label class="check"><input type="checkbox" data-ledger-week="' + esc(w.key) + '"' + (open ? " checked" : "") + "> Chi tiết</label></td></tr>");
-    if (!open) continue;
+    // Each week gives one line per group: Mua ngoài, the rest of Quỹ nóng's spending, and money in.
+    // Same split as giải chi (Rust refund_group_name): chi with a "Mua ngoài…" category.
+    const isMua = (x: WeekItem) => x.e < 0 && x.t.type === "chi" && x.t.danhmuc.startsWith("Mua ngoài");
     const branches = [
-      { cat: "Mua ngoài", cls: "out", items: w.items.filter((x) => x.e < 0) },
-      { cat: "Quỹ nóng", cls: "in", items: w.items.filter((x) => x.e > 0) },
+      { cat: "Mua ngoài", cls: "out", items: w.items.filter(isMua) },
+      { cat: "Quỹ nóng", cls: "out", items: w.items.filter((x) => x.e < 0 && !isMua(x)) },
+      { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
     ];
     for (const br of branches) {
       if (!br.items.length) continue;
       const sum = br.items.reduce((s, x) => s + Math.abs(x.e), 0);
       const done = br.items.filter((x) => x.t.hoso).length;
+      const dates = br.items.map((x) => x.t.date).sort();
+      const range = dates[0] === dates[dates.length - 1] ? dm(dates[0]) : dm(dates[0]) + " - " + dm(dates[dates.length - 1]);
       const cnote = br.cls === "in" ? ""
         : done === br.items.length ? '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>'
         : '<span class="tag chuyen">' + done + "/" + br.items.length + " hồ sơ</span>";
       rows.push('<tr class="catrow"><td></td>' +
-        '<td style="padding-left:22px"><b>' + esc(MA_CS + " - " + br.cat) + '</b> <span class="small muted">· ' + br.items.length + " khoản</span></td>" +
+        '<td style="padding-left:22px">' + esc(br.cat + " ngày " + range) + ' <span class="small muted">· ' + br.items.length + " khoản</span></td>" +
         '<td class="r in">' + (br.cls === "in" ? money(sum) : "") + "</td>" +
         '<td class="r out">' + (br.cls === "out" ? money(sum) : "") + "</td>" +
         '<td class="r ' + br.cls + '"><b>' + signed(br.cls === "in" ? sum : -sum) + "</b></td>" +
         "<td></td><td>" + cnote + "</td><td></td></tr>");
+      if (!open) continue;
       for (const x of br.items) {
         const t = x.t;
         rows.push('<tr data-id="' + esc(remember(t)) + '"' + (x.e < 0 && !t.hoso ? ' class="pending"' : "") + ">" +

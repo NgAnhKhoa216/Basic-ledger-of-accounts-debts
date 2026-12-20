@@ -153,8 +153,9 @@ fn weeks_start_on_monday() {
     assert_eq!(week_key("2026-12-20"), "2026-12-14"); // Sunday
     assert_eq!(week_key("2026-12-14"), "2026-12-14"); // Monday
     assert_eq!(week_key("2027-01-01"), "2026-12-28"); // across the year
-    assert_eq!(short_range("2026-12-01", "2026-12-04"), "01→04/12");
-    assert_eq!(short_range("2026-11-30", "2026-12-04"), "30/11→04/12");
+    assert_eq!(short_range("2026-12-01", "2026-12-04"), "01/12 - 04/12");
+    assert_eq!(short_range("2026-11-30", "2026-12-04"), "30/11 - 04/12");
+    assert_eq!(short_range("2026-12-20", "2026-12-20"), "20/12");
 }
 
 #[test]

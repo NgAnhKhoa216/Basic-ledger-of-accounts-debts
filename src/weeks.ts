@@ -1,6 +1,6 @@
 // Quỹ nóng screens: Chờ giải chi, Sổ quỹ nóng theo tuần, Mua ngoài (with PNG copy/save).
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, type MuaNgoaiWeek, type Week, type WeekItem } from "./api";
+import { api, type MuaNgoaiWeek, type RefundGroup, type Week, type WeekItem } from "./api";
 import { confirmDialog } from "./data";
 import { app } from "./state";
 import { $, dmy, errText, esc, FUNDS, MA_CS, money, nd, remember, stepper, toast } from "./util";
@@ -8,38 +8,47 @@ import { $, dmy, errText, esc, FUNDS, MA_CS, money, nd, remember, stepper, toast
 // ---------- chờ giải chi ----------
 
 export async function renderCho(): Promise<void> {
-  const list = await api.refunds();
-  const total = list.reduce((s, r) => s + r.t.amount, 0);
-  $("choSummary").textContent = list.length
-    ? list.length + " khoản · tổng " + money(total) + " đang chờ giải chi"
-    : "Không có khoản nào đang chờ thanh toán.";
-  $("choBody").innerHTML = list.length ? list.map(({ t, steps }) =>
-    '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + '</td><td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td><td>" + nd(t) +
-    (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
-    '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td>" +
-    '<td><label class="check"><input type="checkbox" class="cho-tick" data-id="' + esc(t.id) + '"> Giải chi</label></td></tr>'
-  ).join("") : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Khi ghi khoản chi của quỹ nào, tick “Chờ giải chi” để khoản đó hiện ở đây.</div></td></tr>';
+  const groups = await api.refunds();
+  const total = groups.reduce((s, g) => s + g.total, 0);
+  const count = groups.reduce((s, g) => s + g.rows.length, 0);
+  $("choSummary").textContent = groups.length
+    ? groups.length + " khoản giải chi (" + count + " dòng chi) · tổng " + money(total) + " đang chờ"
+    : "Không có khoản nào đang chờ giải chi.";
+  $("choBody").innerHTML = groups.length ? groups.map((g, gi) =>
+    '<tr class="weekrow"><td colspan="3"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
+    (g.fund === "qcs" ? " · Quỹ cơ sở" : "") + "</span></td>" +
+    '<td class="r"><b>' + money(g.total) + "</b></td><td></td>" +
+    '<td><label class="check"><input type="checkbox" class="cho-tick" data-group="' + gi + '"> Giải chi</label></td></tr>' +
+    g.rows.map(({ t, steps }) =>
+      '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + '</td><td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td><td>" + nd(t) +
+      (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
+      '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td></td></tr>").join("")
+  ).join("") : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của Quỹ nóng sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
+  shownGroups = groups;
 }
 
-/** Tick "Giải chi": Rust writes the THU and marks the chi in one transaction. */
+let shownGroups: RefundGroup[] = [];
+
+/** Tick "Giải chi" on a group: Rust writes one THU for the group total and marks every chi, in one transaction. */
 async function onTick(e: Event): Promise<void> {
   const cb = e.target as HTMLInputElement;
   if (!cb.classList.contains("cho-tick")) return;
-  // Ask first: a fast double click could otherwise tick the next row after the list redraws.
-  const row = await api.refunds().then((l) => l.find((r) => r.t.id === cb.dataset.id));
-  if (!row) {
+  const g = shownGroups[Number(cb.dataset.group)];
+  // Ask first, and check the group is still the same: a fast double click could otherwise tick the next group after a redraw.
+  const fresh = await api.refunds();
+  if (!g || !fresh.some((x) => x.label === g.label && x.ids.join() === g.ids.join())) {
     cb.checked = false;
-    toast("Khoản chi này không còn ở trạng thái chờ giải chi.");
+    toast("Khoản giải chi này đã thay đổi. Danh sách được tải lại.");
     await app.refresh();
     return;
   }
   const ok = await confirmDialog("Giải chi",
-    "<p style='margin:0'>Ghi <b>THU " + money(row.t.amount) + "</b> vào <b>" + esc(row.t.fund ? FUNDS[row.t.fund] : "") +
-    "</b>, ngày hôm nay, cho khoản chi “" + esc(row.t.noidung) + "” ngày " + dmy(row.t.date) + "?</p>", "Giải chi");
+    "<p style='margin:0'>Ghi <b>THU " + money(g.total) + "</b> vào <b>" + esc(g.fund ? FUNDS[g.fund] : "") +
+    "</b>, ngày hôm nay, nội dung “Giải chi " + esc(g.label) + "” (" + g.rows.length + " dòng chi)?</p>", "Giải chi");
   if (!ok) { cb.checked = false; return; }
   cb.disabled = true;
   try {
-    const thu = await api.refund(cb.dataset.id || "");
+    const thu = await api.refundGroup(g.ids);
     toast("Đã giải chi, tiền về được ghi vào " + (thu.fund ? FUNDS[thu.fund] : ""));
   } catch (err) {
     cb.checked = false;

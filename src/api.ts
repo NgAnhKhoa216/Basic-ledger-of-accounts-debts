@@ -75,6 +75,8 @@ export interface Week {
 }
 export interface WeeksView { hasCfg: boolean; balance: number | null; weeks: Week[] }
 export interface RefundRow { t: Tx; steps: Step[] }
+/** One giải chi group: a week's "Mua ngoài" or the rest of that week ("Quỹ nóng"). */
+export interface RefundGroup { label: string; fund: Fund | null; total: number; ids: string[]; rows: RefundRow[] }
 export interface MuaNgoaiWeek { key: string; range: string; items: Tx[]; total: number; hosoDone: number }
 export interface DayRow { date: string; start: number | null; thu: number; chi: number; end: number | null }
 export interface Report { qcs: DayRow[]; q5: DayRow[] }
@@ -114,7 +116,7 @@ export const api = {
   overview: () => invoke<Overview>("get_overview"),
   ledger: (month: string, q: string) => invoke<Ledger>("get_ledger", { month, q }),
   weeks: () => invoke<WeeksView>("get_weeks"),
-  refunds: () => invoke<RefundRow[]>("get_refunds"),
+  refunds: () => invoke<RefundGroup[]>("get_refunds"),
   muaNgoai: () => invoke<MuaNgoaiWeek[]>("get_mua_ngoai"),
   report: (month: string) => invoke<Report>("get_report", { month }),
   countPreview: (fund: Fund, date: string, qty: Record<string, number>) =>
@@ -123,6 +125,7 @@ export const api = {
   saveTx: (input: TxInput) => invoke<Tx>("save_tx", { input }),
   deleteTx: (id: string) => invoke<void>("delete_tx", { id }),
   refund: (id: string) => invoke<Tx>("refund", { id }),
+  refundGroup: (ids: string[]) => invoke<Tx>("refund_group", { ids }),
   setWeekHoso: (week: string, cat: string | null, val: boolean) => invoke<number>("set_week_hoso", { week, cat, val }),
   saveConfig: (config: Config) => invoke<void>("save_config", { config }),
   saveCategories: (list: string[]) => invoke<string[]>("save_categories", { list }),

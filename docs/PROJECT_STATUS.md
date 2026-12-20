@@ -87,6 +87,12 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     (form không còn ô "Chờ giải chi" cho Quỹ cơ sở; Rust bỏ qua `cho` của chi Quỹ cơ sở mới; dòng cũ đã đánh dấu chờ thì giữ
     cho đến khi giải chi xong). Quỹ nóng = thu chi theo tuần, chi nào cũng chờ giải chi. Tổng quan có 2 thẻ quỹ ở đầu trang,
     mỗi thẻ có "+ Ghi thu chi" (điền sẵn quỹ) và nút vào sổ của quỹ đó (Quỹ nóng mở sổ gom theo tuần). Chuyển/mượn giữa hai quỹ vẫn giữ.
+12. **Giải chi Quỹ nóng theo nhóm tuần** (người dùng chốt 2026-12-20): mỗi tuần (thứ Hai–Chủ nhật) tách 2 khoản giải chi:
+    "Mua ngoài ngày dd/mm - dd/mm" (chi có danh mục "Mua ngoài…") và "Quỹ nóng ngày dd/mm - dd/mm" (các chi còn lại).
+    Tick "Giải chi" ở dòng nhóm → `db::refund_many` ghi **một** THU = tổng nhóm, nội dung "Giải chi <nhãn>", `veRef` = các id chi
+    nối bằng dấu phẩy; mọi chi trong nhóm được đánh dấu đã về, tất cả trong 1 transaction (có khoản đã về/không chờ thì không ghi gì).
+    Sổ theo tuần hiện các dòng nhóm đó dưới mỗi tuần. Khoảng ngày dùng chung định dạng "15/12 - 20/12" (`calc::short_range`).
+    Lệnh `refund` một khoản vẫn giữ (test cũ), UI không dùng nữa.
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.
