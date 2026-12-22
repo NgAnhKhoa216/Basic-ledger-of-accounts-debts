@@ -2,7 +2,7 @@
 
 Ứng dụng desktop quản lý hai quỹ tiền mặt của một cơ sở: **Quỹ cơ sở** và **Quỹ nóng** (Quỹ 5 triệu).
 Ghi thu, chi, chuyển/mượn giữa hai quỹ, chờ giải chi, sổ quỹ nóng theo tuần, mua ngoài (xuất hình PNG),
-kiểm quỹ theo mệnh giá, báo cáo tháng, xuất CSV, sao lưu/khôi phục JSON và Excel.
+kiểm quỹ theo mệnh giá, báo cáo tháng, xuất sổ ra Excel (tồn đầu, thu, chi, tồn cuối từng khoản), thêm quỹ mới, sao lưu/khôi phục JSON và Excel.
 Dữ liệu lưu trong SQLite trên máy, chạy offline. Bản gốc dạng HTML: `reference/So-quy-co-so.html`.
 
 ## Cài đặt môi trường
@@ -39,8 +39,8 @@ Bản Windows phải build trên Windows (Tauri không hỗ trợ build chéo �
 
 ## Cấu trúc
 ```
-src-tauri/src/   Rust: calc.rs (nghiệp vụ), db.rs (SQLite), service.rs (ghi có kiểm tra), backup.rs (JSON/CSV), excel.rs (xuất/nhập .xlsx), lib.rs (lệnh Tauri)
-src-tauri/tests/ Test database, giải chi, sao lưu/khôi phục, CSV
+src-tauri/src/   Rust: calc.rs (nghiệp vụ), db.rs (SQLite), service.rs (ghi có kiểm tra), backup.rs (JSON), excel.rs (xuất/nhập .xlsx), lib.rs (lệnh Tauri)
+src-tauri/tests/ Test database, giải chi, sao lưu/khôi phục, Excel, quỹ tự tạo
 src/             Giao diện TypeScript, mỗi file một nhóm màn hình
 reference/       File HTML gốc
 docs/            PROJECT_STATUS.md: quyết định, trạng thái, bàn giao giữa các agent

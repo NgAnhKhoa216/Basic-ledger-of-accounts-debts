@@ -12,7 +12,7 @@ export function resetCatDraft(): void {
 }
 
 export function renderSettings(): void {
-  const funds: Fund[] = ["qcs", "q5"];
+  const funds: Fund[] = app.funds.map((f) => f.code);
   $("cfgCard").innerHTML = '<div class="stack">' + funds.map((k) => {
     const c = app.config[k] || { ngay: app.today, so: 0 };
     return '<div class="form-grid" data-fund="' + k + '">' +
@@ -38,7 +38,7 @@ function renderCatCard(): void {
 async function saveSettings(): Promise<void> {
   const errEl = $("cfgErr");
   errEl.textContent = "";
-  const out: Config = { qcs: null, q5: null };
+  const out: Config = {};
   let ok = true;
   document.querySelectorAll<HTMLElement>("#cfgCard [data-fund]").forEach((row) => {
     const k = row.dataset.fund as Fund;
@@ -48,7 +48,7 @@ async function saveSettings(): Promise<void> {
     if (!ngay || raw.trim() === "" || !Number.isFinite(so)) ok = false;
     out[k] = { ngay, so: Number.isFinite(so) ? so : 0 };
   });
-  if (!ok) { errEl.textContent = "Nhập đủ ngày và số dư đầu cho cả hai quỹ."; return; }
+  if (!ok) { errEl.textContent = "Nhập đủ ngày và số dư đầu cho mọi quỹ."; return; }
   try {
     await api.saveConfig(out);
     app.config = out;

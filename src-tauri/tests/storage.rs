@@ -27,10 +27,10 @@ fn setup() -> rusqlite::Connection {
     let mut c = db::open_in_memory();
     service::save_config(
         &mut c,
-        &Config {
-            qcs: Some(FundCfg { ngay: "2026-12-01".into(), so: 1_000_000 }),
-            q5: Some(FundCfg { ngay: "2026-12-01".into(), so: 5_000_000 }),
-        },
+        &Config(BTreeMap::from([
+            ("qcs".to_string(), Some(FundCfg { ngay: "2026-12-01".into(), so: 1_000_000 })),
+            ("q5".to_string(), Some(FundCfg { ngay: "2026-12-01".into(), so: 5_000_000 })),
+        ])),
     )
     .unwrap();
     c
@@ -133,7 +133,7 @@ fn week_hoso_tick_updates_all_lines_in_one_go() {
     other.danhmuc = "Đồ cúng".into();
     let b = service::save_tx(&mut c, &other, "2026-12-10", 2).unwrap();
     let (txs, cfg) = (db::all_tx(&c).unwrap(), db::get_config(&c).unwrap());
-    let ids = calc::hoso_scope(&txs, &cfg, "2026-12-07", Some("Mua ngoài"));
+    let ids = calc::hoso_scope(&txs, &cfg, Fund::Q5, "2026-12-07", Some("Mua ngoài"));
     assert_eq!(ids, vec![a.id.clone()]);
     assert_eq!(db::set_hoso(&mut c, &ids, true, "2026-12-20").unwrap(), 1);
     assert!(db::get_tx(&c, &a.id).unwrap().unwrap().hoso);
@@ -212,7 +212,7 @@ fn restore_legacy_html_backup_merges_by_id() {
     let bia = txs.iter().find(|t| t.id == "aa1").unwrap();
     assert_eq!((bia.amount, bia.qty, bia.dongia, bia.hoso), (150_000, 3, Some(50_000), true));
     let cfg = db::get_config(&c).unwrap();
-    assert_eq!(cfg.qcs.as_ref().unwrap().ngay, "2026-11-01");
+    assert_eq!(cfg.get(Fund::Qcs).unwrap().ngay, "2026-11-01");
     // 2 000 000 + 300 000 borrowed + 7 (mine, 2026-12-10); aa3 is before the start date.
     assert_eq!(calc::fund_balance(&txs, &cfg, Fund::Qcs), Some(2_300_007));
     assert_eq!(calc::fund_balance(&txs, &cfg, Fund::Q5), Some(4_550_000));
@@ -306,22 +306,36 @@ fn data_survives_reopen_and_schema_is_versioned() {
 }
 
 #[test]
-fn csv_files_are_excel_friendly() {
+fn fund_report_xlsx_has_running_balance_per_line() {
+    use calamine::{open_workbook_auto, Data, Reader};
     let mut c = setup();
     let mut i = input(TxType::Thu, Some(Fund::Qcs), 1, 1_000);
-    i.noidung = "Có \"ngoặc\", dấu phẩy".into();
+    i.noidung = "Thu tạm ứng".into();
     service::save_tx(&mut c, &i, "2026-12-10", 1).unwrap();
-    let csv = backup::transactions_csv(&db::all_tx(&c).unwrap());
-    assert!(csv.starts_with('\u{feff}'));
-    let lines: Vec<&str> = csv.trim_start_matches('\u{feff}').split("\r\n").collect();
-    assert_eq!(lines.len(), 2);
-    assert!(lines[1].contains("\"Có \"\"ngoặc\"\", dấu phẩy\""));
-    assert!(lines[1].starts_with("\"2026-12-10\",\"Quỹ cơ sở\",\"Thu\""));
-    let rep = backup::report_csv(&db::all_tx(&c).unwrap(), &db::get_config(&c).unwrap(), "2026-12");
-    let rl: Vec<&str> = rep.split("\r\n").collect();
-    assert_eq!(rl.len(), 1 + 1 + 31 + 1);
-    assert_eq!(rl[1], "\"Đầu tháng\",\"\",\"\",\"1000000\",\"\",\"\",\"5000000\"");
-    assert_eq!(rl[33], "\"Cuối tháng\",\"\",\"\",\"1001000\",\"\",\"\",\"5000000\"");
+    let mut o = input(TxType::Chi, Some(Fund::Qcs), 2, 300);
+    o.date = "2026-12-11".into();
+    o.noidung = "Mua đồ".into();
+    service::save_tx(&mut c, &o, "2026-12-11", 2).unwrap();
+    // Quỹ nóng lines stay out of the Quỹ cơ sở sheet.
+    service::save_tx(&mut c, &input(TxType::Thu, Some(Fund::Q5), 1, 7), "2026-12-10", 3).unwrap();
+    let path = std::env::temp_dir().join(format!("so-quy-report-{}.xlsx", std::process::id()));
+    let p = path.to_str().unwrap();
+    let n = excel::report(&db::all_tx(&c).unwrap(), &db::get_config(&c).unwrap(), Fund::Qcs, Some("2026-12"), p).unwrap();
+    assert_eq!(n, 2);
+    let mut wb = open_workbook_auto(p).unwrap();
+    let r = wb.worksheet_range("Quỹ cơ sở").unwrap();
+    let num = |row: u32, col: u32| match r.get_value((row, col)) {
+        Some(Data::Float(x)) => *x as i64,
+        Some(Data::Int(x)) => *x,
+        _ => -1,
+    };
+    assert_eq!(r.get_value((0, 5)), Some(&Data::String("TỒN CUỐI".into())));
+    assert_eq!((num(1, 2), num(1, 5)), (1_000_000, 1_000_000));
+    assert_eq!(r.get_value((2, 1)), Some(&Data::String("Thu tạm ứng".into())));
+    assert_eq!((num(2, 2), num(2, 3), num(2, 5)), (1_000_000, 1_000, 1_001_000));
+    assert_eq!((num(3, 2), num(3, 4), num(3, 5)), (1_001_000, 600, 1_000_400));
+    assert_eq!(r.height(), 4);
+    std::fs::remove_file(&path).ok();
 }
 
 #[test]
@@ -429,4 +443,48 @@ fn giai_chi_groups_split_mua_ngoai_and_pay_back_with_one_thu() {
     // Paying the same group again writes nothing.
     assert!(db::refund_many(&mut c, &g.ids, "x", "x", "2026-12-20", "G2", 10).is_err());
     assert!(db::get_tx(&c, "G2").unwrap().is_none());
+}
+
+#[test]
+fn added_weekly_fund_works_like_quy_nong_and_survives_a_backup() {
+    let mut c = setup();
+    let start = FundCfg { ngay: "2026-12-01".into(), so: 2_000_000 };
+    assert!(service::add_fund(&mut c, "  ", false, &start, 1).is_err());
+    let info = service::add_fund(&mut c, "Quỹ TACO", true, &start, 1).unwrap();
+    assert!(service::add_fund(&mut c, "quỹ taco", false, &start, 2).is_err(), "names are unique");
+    let f = Fund::parse(&info.code).unwrap();
+    assert!(f.weekly());
+    assert_eq!(db::list_funds(&c).unwrap().last().unwrap().name, "Quỹ TACO");
+
+    let mut i = input(TxType::Chi, Some(f), 1, 300_000);
+    i.danhmuc = "Mua ngoài / hàng hóa".into();
+    service::save_tx(&mut c, &i, "2026-12-10", 1).unwrap();
+    let mut j = input(TxType::Chi, Some(f), 1, 50_000);
+    j.danhmuc = "Ship / vận chuyển".into();
+    service::save_tx(&mut c, &j, "2026-12-10", 2).unwrap();
+    let txs = db::all_tx(&c).unwrap();
+    let cfg = db::get_config(&c).unwrap();
+    assert!(txs.iter().all(|t| t.cho && calc::is_waiting(t)));
+    assert_eq!(calc::fund_balance(&txs, &cfg, f), Some(1_650_000));
+    assert_eq!(calc::build_weeks(&txs, &cfg, f).len(), 1);
+    assert!(calc::build_weeks(&txs, &cfg, Fund::Q5).is_empty());
+    let labels: Vec<String> = calc::refund_groups(&txs, chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap())
+        .into_iter()
+        .map(|g| g.label)
+        .collect();
+    assert_eq!(labels, vec!["Mua ngoài ngày 10/12", "Quỹ TACO ngày 10/12"]);
+    // Saving "Số dư đầu" needs every fund of this database, the added one too.
+    let mut only_two = cfg.clone();
+    only_two.0.remove(&info.code);
+    assert!(service::save_config(&mut c, &only_two).is_err());
+
+    // A JSON backup carries the fund to another machine.
+    let json = backup::export_json(&c, "now").unwrap();
+    let mut other = setup();
+    let p = backup::parse(&json).unwrap();
+    assert_eq!(backup::preview(&other, &p).unwrap().new_funds, vec!["Quỹ TACO".to_string()]);
+    backup::apply(&mut other, &p).unwrap();
+    assert_eq!(db::list_funds(&other).unwrap().len(), 3);
+    let (t2, c2) = (db::all_tx(&other).unwrap(), db::get_config(&other).unwrap());
+    assert_eq!(calc::fund_balance(&t2, &c2, f), Some(1_650_000));
 }

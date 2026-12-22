@@ -80,7 +80,7 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 
 /* Start screen: pick the fund */
 .chooser { min-height: 100vh; display: grid; place-items: center; padding: 24px 0; }
-.chooser-box { width: min(720px, 100%); text-align: center; }
+.chooser-box { width: min(900px, 100%); text-align: center; }
 .chooser-box h1 { font-size: 30px; letter-spacing: -0.02em; }
 .chooser-box > p { margin: 8px 0 0; }
 .chooser-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin: 28px 0 18px; }
@@ -96,6 +96,8 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .pick.lane-qcs .pick-name { color: var(--qcs); }
 .pick.lane-q5 .pick-name { color: var(--q5); }
 .pick-note { font-size: 13px; color: var(--muted); }
+.pick.pick-add { border-style: dashed; border-bottom-width: 1px; justify-content: center; background: transparent; }
+.pick.pick-add .pick-name { color: var(--ink); }
 .pick-bal { font-size: 26px; font-weight: 700; margin-top: 14px; letter-spacing: -0.02em; }
 /* Corner ribbon with the number of open reminders. */
 .pick-badge {

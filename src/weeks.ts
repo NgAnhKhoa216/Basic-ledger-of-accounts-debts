@@ -3,12 +3,13 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { api, type MuaNgoaiWeek, type RefundGroup, type Week, type WeekItem } from "./api";
 import { confirmDialog } from "./data";
 import { app } from "./state";
-import { $, dmy, errText, esc, FUNDS, MA_CS, money, nd, remember, stepper, toast } from "./util";
+import { $, dmy, errText, esc, FUNDS, isWeekly, MA_CS, money, nd, remember, stepper, toast } from "./util";
 
 // ---------- chờ giải chi ----------
 
 export async function renderCho(): Promise<void> {
-  const groups = await api.refunds();
+  // This fund's groups. Old "chờ giải chi" rows of a daily fund stay with Quỹ nóng, as before.
+  const groups = (await api.refunds()).filter((g) => g.fund === app.mode || (app.mode === "q5" && !isWeekly(g.fund)));
   const total = groups.reduce((s, g) => s + g.total, 0);
   const count = groups.reduce((s, g) => s + g.rows.length, 0);
   $("choSummary").textContent = groups.length
@@ -16,14 +17,14 @@ export async function renderCho(): Promise<void> {
     : "Không có khoản nào đang chờ giải chi.";
   $("choBody").innerHTML = groups.length ? groups.map((g, gi) =>
     '<tr class="weekrow"><td colspan="3"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
-    (g.fund === "qcs" ? " · Quỹ cơ sở" : "") + "</span></td>" +
+    (g.fund && g.fund !== app.mode ? " · " + esc(FUNDS[g.fund]) : "") + "</span></td>" +
     '<td class="r"><b>' + money(g.total) + "</b></td><td></td>" +
     '<td><label class="check"><input type="checkbox" class="cho-tick" data-group="' + gi + '"> Giải chi</label></td></tr>' +
     g.rows.map(({ t, steps }) =>
       '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + '</td><td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td><td>" + nd(t) +
       (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
       '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td></td></tr>").join("")
-  ).join("") : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của Quỹ nóng sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
+  ).join("") : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của quỹ này sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
   shownGroups = groups;
 }
 
@@ -120,15 +121,15 @@ function weekCard(w: Week): string {
 
 export async function renderTuan(): Promise<void> {
   const list = $("tuanList");
-  const v = await api.weeks();
+  const v = await api.weeks(app.mode!);
   if (!v.hasCfg) {
-    $("tuanSummary").textContent = "Chưa có số dư đầu cho Quỹ nóng. Nhập ở mục “Số dư đầu”.";
+    $("tuanSummary").textContent = "Chưa có số dư đầu cho " + FUNDS[app.mode!] + ". Nhập ở mục “Số dư đầu”.";
     list.innerHTML = "";
     return;
   }
   if (!v.weeks.length) {
-    $("tuanSummary").textContent = "Chưa có giao dịch Quỹ nóng.";
-    list.innerHTML = '<div class="card empty"><strong>Chưa có tuần nào</strong>Các khoản thu chi Quỹ nóng sẽ tự gom theo tuần.</div>';
+    $("tuanSummary").textContent = "Chưa có giao dịch nào của " + FUNDS[app.mode!] + ".";
+    list.innerHTML = '<div class="card empty"><strong>Chưa có tuần nào</strong>Các khoản thu chi của quỹ sẽ tự gom theo tuần.</div>';
     return;
   }
   const pendingW = v.weeks.filter((w) => !w.isDone);
@@ -167,7 +168,7 @@ async function onTuanChange(e: Event): Promise<void> {
   if (cb.dataset.act !== "hoso") return;
   cb.disabled = true;
   try {
-    await api.setWeekHoso(cb.dataset.key!, cb.dataset.cat ?? null, cb.checked);
+    await api.setWeekHoso(app.mode!, cb.dataset.key!, cb.dataset.cat ?? null, cb.checked);
     toast(cb.checked ? "Đã đánh dấu hồ sơ" : "Đã bỏ đánh dấu hồ sơ");
   } catch (err) {
     toast(errText(err));
@@ -181,10 +182,10 @@ let maWeekKey = "";
 let maCurrent: { title: string; note: string; total: number; rows: (string | number)[][] } | null = null;
 
 export async function renderMuaNgoai(): Promise<void> {
-  const weeks: MuaNgoaiWeek[] = await api.muaNgoai();
+  const weeks: MuaNgoaiWeek[] = await api.muaNgoai(app.mode!);
   if (!weeks.length) {
     $("maWeek").innerHTML = "";
-    $("maNote").textContent = "Chưa có khoản mua ngoài nào của Quỹ nóng.";
+    $("maNote").textContent = "Chưa có khoản mua ngoài nào của " + FUNDS[app.mode!] + ".";
     $("maTitle").textContent = "";
     $("maBody").innerHTML = "";
     maCurrent = null;

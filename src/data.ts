@@ -3,59 +3,46 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type DayRow } from "./api";
 import { resetCatDraft } from "./settings";
 import { app } from "./state";
-import { $, dmy, errText, esc, FUNDS, money, toast } from "./util";
+import { $, dmy, errText, esc, fillFundSelects, FUNDS, money, setFunds, toast } from "./util";
 
 const repMonth = () => $<HTMLInputElement>("repMonth").value || app.today.slice(0, 7);
 
 export async function renderReport(): Promise<void> {
   $("dbPath").textContent = app.dbPath;
   const m = repMonth();
-  let r;
+  const f = app.mode!;
+  let r: DayRow[];
   try {
-    r = await api.report(m);
+    r = await api.report(f, m);
   } catch (e) {
     $("repSummary").textContent = errText(e);
     return;
   }
-  const sumTxt = (name: string, arr: DayRow[]) => {
-    if (!arr.length || arr[0].start == null) return name + ": chưa có số dư đầu";
-    return name + ": đầu tháng " + money(arr[0].start) + " · cuối tháng " + money(arr[arr.length - 1].end);
-  };
-  $("repSummary").textContent = sumTxt(FUNDS.qcs, r.qcs) + "  |  " + sumTxt(FUNDS.q5, r.q5);
-  const cells = (a: DayRow) => {
-    if (a.end == null) return '<td class="r muted" colspan="3">—</td>';
-    return '<td class="r in">' + (a.thu ? money(a.thu) : "") + "</td>" +
-      '<td class="r out">' + (a.chi ? money(a.chi) : "") + "</td>" +
-      '<td class="r"><b>' + money(a.end) + "</b></td>";
-  };
-  $("repBody").innerHTML = r.qcs.map((d, i) =>
-    '<tr><td class="num">' + dmy(d.date) + "</td>" + cells(d) + cells(r.q5[i]) + "</tr>").join("");
+  $("repSummary").textContent = !r.length || r[0].start == null ? FUNDS[f] + ": chưa có số dư đầu"
+    : FUNDS[f] + ": đầu tháng " + money(r[0].start) + " · cuối tháng " + money(r[r.length - 1].end);
+  $("repBody").innerHTML = r.map((d) =>
+    '<tr><td class="num">' + dmy(d.date) + "</td>" + (d.end == null ? '<td class="r muted" colspan="4">—</td>'
+      : '<td class="r">' + money(d.start) + '</td><td class="r in">' + (d.thu ? money(d.thu) : "") + "</td>" +
+        '<td class="r out">' + (d.chi ? money(d.chi) : "") + '</td><td class="r"><b>' + money(d.end) + "</b></td>") +
+    "</tr>").join("");
 }
 
-const CSV = [{ name: "CSV (Excel)", extensions: ["csv"] }];
 const JSON_F = [{ name: "File sao lưu JSON", extensions: ["json"] }];
 const XLSX_F = [{ name: "Excel", extensions: ["xlsx"] }];
 const RESTORE_F = [{ name: "Sao lưu JSON hoặc Excel", extensions: ["json", "xlsx"] }];
 const dataMsg = (t: string) => ($("dataMsg").textContent = t);
 
-async function exportReport(): Promise<void> {
-  const m = repMonth();
-  const path = await save({ defaultPath: "bao-cao-quy-" + m + ".csv", filters: CSV });
-  if (!path) return;
-  try {
-    await api.exportReportCsv(m, path);
-    toast("Đã xuất báo cáo tháng");
-  } catch (e) {
-    toast(errText(e));
-  }
-}
+/** File name without characters Windows refuses: "So quy - Quỹ cơ sở - 2026-12.xlsx". */
+const fileName = (parts: string[]) => parts.join(" - ").replace(/[\\/:*?"<>|]/g, "") + ".xlsx";
 
-export async function exportCSV(): Promise<void> {
-  const path = await save({ defaultPath: "so-quy-" + app.today + ".csv", filters: CSV });
+/** Sổ of the fund being worked on: one month (from "Báo cáo theo tháng") or, month null, all of it. */
+export async function exportSo(month: string | null): Promise<void> {
+  const f = app.mode!;
+  const path = await save({ defaultPath: fileName(["So quy", FUNDS[f], month || app.today]), filters: XLSX_F });
   if (!path) return;
   try {
-    const n = await api.exportTxCsv(path);
-    toast("Đã xuất file CSV (" + n + " giao dịch)");
+    const n = await api.exportReportXlsx(f, month, path);
+    toast("Đã xuất Excel " + FUNDS[f] + " (" + n + " khoản)");
   } catch (e) {
     toast(errText(e));
   }
@@ -131,6 +118,7 @@ async function restoreData(): Promise<void> {
   ];
   if (p.replacesConfig) lines.push("Số dư đầu sẽ lấy theo file.");
   if (p.replacesCategories) lines.push("Danh mục sẽ lấy theo file.");
+  if (p.newFunds.length) lines.push("Thêm quỹ: " + p.newFunds.map(esc).join(", ") + ".");
   lines.push("Giao dịch không có trong file được giữ nguyên. Trước khi khôi phục, app tự chép một bản dữ liệu hiện tại.");
   const ok = await confirmDialog(
     "Khôi phục từ file",
@@ -147,6 +135,9 @@ async function restoreData(): Promise<void> {
     const info = await api.appInfo();
     app.categories = info.categories;
     app.config = info.config;
+    app.funds = info.funds;
+    setFunds(info.funds);
+    fillFundSelects(info.funds);
     resetCatDraft();
     await app.refresh();
   } catch (e) {
@@ -158,6 +149,6 @@ export function wireData(): void {
   $("btnBackup").addEventListener("click", () => void backupData());
   $("btnXlsx").addEventListener("click", () => void exportXlsx());
   $("btnRestore").addEventListener("click", () => void restoreData());
-  $("btnRepCsv").addEventListener("click", () => void exportReport());
+  $("btnRepXlsx").addEventListener("click", () => void exportSo(repMonth()));
   $("repMonth").addEventListener("input", () => void renderReport());
 }

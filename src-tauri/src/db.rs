@@ -62,6 +62,72 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX idx_counts_date ON cash_counts(date);
     "#,
+    // v2: funds the user adds. The fund columns lose their fixed ('qcs','q5') check; codes are
+    // checked against the funds table in Rust instead. Tables are rebuilt the way SQLite documents.
+    r#"
+    CREATE TABLE funds (
+        position    INTEGER PRIMARY KEY,
+        code        TEXT NOT NULL UNIQUE,
+        name        TEXT NOT NULL UNIQUE,
+        weekly      INTEGER NOT NULL DEFAULT 0
+    );
+    INSERT INTO funds (position, code, name, weekly) VALUES (0, 'qcs', 'Quỹ cơ sở', 0), (1, 'q5', 'Quỹ nóng', 1);
+
+    CREATE TABLE transactions_v2 (
+        id          TEXT PRIMARY KEY,
+        date        TEXT NOT NULL,
+        type        TEXT NOT NULL CHECK (type IN ('thu','chi','chuyen')),
+        fund        TEXT,
+        from_fund   TEXT,
+        to_fund     TEXT,
+        amount      INTEGER NOT NULL,
+        qty         INTEGER NOT NULL DEFAULT 1,
+        dvt         TEXT NOT NULL DEFAULT '',
+        dongia      INTEGER,
+        noidung     TEXT NOT NULL DEFAULT '',
+        danhmuc     TEXT NOT NULL DEFAULT '',
+        nguoigd     TEXT NOT NULL DEFAULT '',
+        ghichu      TEXT NOT NULL DEFAULT '',
+        hoso        INTEGER NOT NULL DEFAULT 0,
+        hoso_date   TEXT NOT NULL DEFAULT '',
+        cho         INTEGER NOT NULL DEFAULT 0,
+        da_ve       TEXT NOT NULL DEFAULT '',
+        ve_ref      TEXT NOT NULL DEFAULT '',
+        created_at  INTEGER NOT NULL
+    );
+    INSERT INTO transactions_v2 SELECT id, date, type, fund, from_fund, to_fund, amount, qty, dvt, dongia, noidung,
+        danhmuc, nguoigd, ghichu, hoso, hoso_date, cho, da_ve, ve_ref, created_at FROM transactions;
+    DROP TABLE transactions;
+    ALTER TABLE transactions_v2 RENAME TO transactions;
+    CREATE INDEX idx_tx_date ON transactions(date, created_at);
+    CREATE INDEX idx_tx_fund ON transactions(fund, date);
+    CREATE INDEX idx_tx_waiting ON transactions(type, da_ve);
+
+    CREATE TABLE fund_config_v2 (
+        fund        TEXT PRIMARY KEY,
+        start_date  TEXT NOT NULL,
+        opening     INTEGER NOT NULL
+    );
+    INSERT INTO fund_config_v2 SELECT fund, start_date, opening FROM fund_config;
+    DROP TABLE fund_config;
+    ALTER TABLE fund_config_v2 RENAME TO fund_config;
+
+    CREATE TABLE cash_counts_v2 (
+        id          TEXT PRIMARY KEY,
+        date        TEXT NOT NULL,
+        fund        TEXT NOT NULL,
+        qty_json    TEXT NOT NULL,
+        total       INTEGER NOT NULL,
+        book        INTEGER NOT NULL,
+        diff        INTEGER NOT NULL,
+        reason      TEXT NOT NULL DEFAULT '',
+        saved_at    INTEGER NOT NULL
+    );
+    INSERT INTO cash_counts_v2 SELECT id, date, fund, qty_json, total, book, diff, reason, saved_at FROM cash_counts;
+    DROP TABLE cash_counts;
+    ALTER TABLE cash_counts_v2 RENAME TO cash_counts;
+    CREATE INDEX idx_counts_date ON cash_counts(date);
+    "#,
 ];
 
 pub fn latest_version() -> i64 {
@@ -85,13 +151,53 @@ pub fn open(path: &Path) -> Result<Connection> {
         snapshot(&conn, &backup)?;
     }
     migrate(&mut conn, version)?;
+    load_funds(&conn)?;
     Ok(conn)
 }
 
 pub fn open_in_memory() -> Connection {
     let mut conn = Connection::open_in_memory().unwrap();
     migrate(&mut conn, 0).unwrap();
+    load_funds(&conn).unwrap();
     conn
+}
+
+// ---------- funds ----------
+
+/// Register every fund in the database so codes read from rows can be parsed.
+pub fn load_funds(conn: &Connection) -> Result<Vec<Fund>> {
+    let mut st = conn.prepare("SELECT code, name, weekly FROM funds ORDER BY position").map_err(err)?;
+    let rows = st
+        .query_map([], |r| Ok(FundInfo { code: r.get(0)?, name: r.get(1)?, weekly: r.get(2)? }))
+        .map_err(err)?;
+    let mut out = vec![];
+    for r in rows {
+        out.push(Fund::register(&r.map_err(err)?));
+    }
+    Ok(out)
+}
+
+/// Funds stored in this database, in order.
+pub fn list_funds(conn: &Connection) -> Result<Vec<FundInfo>> {
+    Ok(load_funds(conn)?.into_iter().map(Fund::info).collect())
+}
+
+/// Add a fund row (no-op if the code is already there). Part of a caller's transaction.
+pub fn put_fund(conn: &Connection, f: &FundInfo) -> Result<()> {
+    let taken: Option<String> = conn
+        .query_row("SELECT code FROM funds WHERE name = ?1 COLLATE NOCASE AND code <> ?2", params![f.name, f.code], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    if taken.is_some() {
+        return Err(format!("Đã có quỹ tên “{}”.", f.name));
+    }
+    conn.execute(
+        "INSERT OR IGNORE INTO funds (position, code, name, weekly) \
+         VALUES ((SELECT COALESCE(MAX(position), -1) + 1 FROM funds), ?1, ?2, ?3)",
+        params![f.code, f.name, f.weekly],
+    )
+    .map_err(err)?;
+    Ok(())
 }
 
 fn migrate(conn: &mut Connection, from: i64) -> Result<()> {
@@ -326,18 +432,18 @@ pub fn get_config(conn: &Connection) -> Result<Config> {
     for row in rows {
         let (f, ngay, so) = row.map_err(err)?;
         let c = Some(FundCfg { ngay, so });
-        match Fund::parse(&f) {
-            Some(Fund::Qcs) => cfg.qcs = c,
-            Some(Fund::Q5) => cfg.q5 = c,
-            None => {}
+        if let Some(f) = Fund::parse(&f) {
+            cfg.set(f, c);
         }
     }
     Ok(cfg)
 }
 
 pub fn put_config(conn: &Connection, cfg: &Config) -> Result<()> {
-    for f in Fund::ALL {
-        match cfg.get(f) {
+    // Only the funds named in `cfg` change; a backup made before a fund existed leaves it alone.
+    for (code, c) in &cfg.0 {
+        let Some(f) = Fund::parse(code) else { continue };
+        match c {
             Some(c) => conn.execute(
                 "INSERT OR REPLACE INTO fund_config (fund, start_date, opening) VALUES (?1, ?2, ?3)",
                 params![f.code(), c.ngay, c.so],
@@ -460,4 +566,39 @@ pub fn begin(conn: &mut Connection) -> Result<Transaction<'_>> {
 
 pub fn commit(tx: Transaction<'_>) -> Result<()> {
     tx.commit().map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn upgrade_to_v2_keeps_every_row_and_adds_the_built_in_funds() {
+        let mut c1 = Connection::open_in_memory().unwrap();
+        {
+            let tx = c1.transaction().unwrap();
+            tx.execute_batch(MIGRATIONS[0]).unwrap();
+            tx.pragma_update(None, "user_version", 1).unwrap();
+            tx.execute_batch(
+                "INSERT INTO transactions (id, date, type, fund, amount, created_at) VALUES ('a', '2026-12-01', 'chi', 'q5', 500, 1);
+                 INSERT INTO transactions (id, date, type, from_fund, to_fund, amount, created_at) VALUES ('b', '2026-12-02', 'chuyen', 'qcs', 'q5', 9, 2);
+                 INSERT INTO fund_config VALUES ('qcs', '2026-12-01', 100);
+                 INSERT INTO cash_counts VALUES ('2026-12-03_q5', '2026-12-03', 'q5', '{}', 0, 0, 0, '', 3);",
+            )
+            .unwrap();
+            tx.commit().unwrap();
+        }
+        migrate(&mut c1, 1).unwrap();
+        load_funds(&c1).unwrap();
+        let txs = all_tx(&c1).unwrap();
+        assert_eq!(txs.len(), 2);
+        assert_eq!(txs.iter().find(|t| t.id == "b").unwrap().to, Some(Fund::Q5));
+        assert_eq!(get_config(&c1).unwrap().get(Fund::Qcs).unwrap().so, 100);
+        assert_eq!(all_counts(&c1).unwrap().len(), 1);
+        let funds = list_funds(&c1).unwrap();
+        assert_eq!(funds.iter().map(|f| (f.code.as_str(), f.weekly)).collect::<Vec<_>>(), vec![("qcs", false), ("q5", true)]);
+        // The fund columns now take any code the funds table knows.
+        c1.execute("INSERT INTO transactions (id, date, type, fund, amount, created_at) VALUES ('c', '2026-12-04', 'thu', 'fx', 1, 4)", [])
+            .unwrap();
+    }
 }

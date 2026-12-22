@@ -6,13 +6,13 @@ import "@fontsource/be-vietnam-pro/700.css";
 import "./styles.css";
 import { api, type Fund, type Tx, type Week, type WeekItem } from "./api";
 import { renderCount, wireCount } from "./count";
-import { exportCSV, renderReport, wireData } from "./data";
+import { confirmDialog, exportSo, renderReport, wireData } from "./data";
 import { fillCategories, openEntry, setEntryType, wireEntry } from "./entry";
 import { renderSettings, wireSettings } from "./settings";
 import { app } from "./state";
 import {
-  $, dm, dmy, errText, esc, FUNDS, FUNDS_DESC, hosoTag, money, nd, num, remember, show, shown, signed,
-  statusTag, stepper,
+  $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
+  shown, signed, statusTag, stepper, toast,
 } from "./util";
 import { renderCho, renderMuaNgoai, renderTuan, wireWeeks } from "./weeks";
 
@@ -26,24 +26,27 @@ async function renderOverview(): Promise<void> {
   const mine = (t: Tx) => !app.mode || t.fund === app.mode || t.from === app.mode || t.to === app.mode;
   o.reminders = o.reminders.filter((r) => mine(r.t));
   o.recent = o.recent.filter(mine);
-  $("fundCards").innerHTML = o.funds.map((s) => {
+  // Each fund is its own cash flow: the overview shows the fund being worked on.
+  $("fundCards").innerHTML = o.funds.filter((s) => !app.mode || s.fund === app.mode).map((s) => {
+    const weekly = isWeekly(s.fund);
     const body = !s.cfg
       ? '<p class="muted small" style="margin:14px 0 0">Chưa có số dư đầu. Vào mục “Số dư đầu” để nhập.</p>'
       : '<div class="balance num">' + money(s.balance) + "</div>" +
         '<div class="small muted">Số dư tính từ ' + dmy(s.cfg.ngay) + "</div>" +
         '<div class="kv"><span>Thu tháng này</span><span class="in">' + money(s.month.thu) + "</span>" +
         '<span>Chi tháng này</span><span class="out">' + money(s.month.chi) + "</span>" +
-        (s.fund === "q5" || s.pendingHoso ? "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" : "") +
-        (s.fund === "q5" || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
-    return '<article class="card fund lane-' + s.fund + '"><div class="label">' + FUNDS[s.fund] + '</div><div class="small muted" style="margin-top:2px">' +
-      FUNDS_DESC[s.fund] + "</div>" + body +
+        (weekly || s.pendingHoso ? "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" : "") +
+        (weekly || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
+    return '<article class="card fund lane-' + (weekly ? "q5" : "qcs") + '"><div class="label">' + esc(FUNDS[s.fund]) + '</div><div class="small muted" style="margin-top:2px">' +
+      fundDesc(s.fund) + "</div>" + body +
       '<div class="row" style="margin-top:14px"><button class="btn primary" type="button" data-flow-new="' + s.fund + '">+ Ghi thu chi</button>' +
-      '<button class="btn" type="button" data-flow-open="' + s.fund + '">' + (s.fund === "q5" ? "Xem sổ theo tuần" : "Xem sổ thu chi") + "</button></div></article>";
+      '<button class="btn" type="button" data-flow-open="' + s.fund + '">' + (weekly ? "Xem sổ theo tuần" : "Xem sổ thu chi") + "</button></div></article>";
   }).join("");
 
   document.getElementById("loanNote")?.remove();
   let loanNote = "";
-  if (o.hasCfg) {
+  // The loan note is about Quỹ cơ sở and Quỹ nóng only.
+  if (o.hasCfg && (app.mode === "qcs" || app.mode === "q5")) {
     if (o.netLoan > 0) loanNote = "Quỹ cơ sở đang mượn của Quỹ nóng: ";
     else if (o.netLoan < 0) loanNote = "Quỹ nóng đang mượn của Quỹ cơ sở: ";
   }
@@ -82,7 +85,6 @@ async function renderOverview(): Promise<void> {
 
 // ---------- sổ quỹ ----------
 
-let ledgerFund: Fund = "qcs";
 const ledgerOpen: Record<string, boolean> = {};
 const month = () => $<HTMLInputElement>("ledgerMonth").value;
 
@@ -92,13 +94,13 @@ function statBlock(label: string, value: string, cls: string): string {
 }
 
 async function renderLedger(): Promise<void> {
-  $("ledgerFundSeg").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.f === ledgerFund)));
-  show("ledgerQWrap", ledgerFund === "qcs");
-  if (ledgerFund === "q5") return renderLedgerWeeks();
-  $("ledgerTitle").textContent = "Sổ quỹ cơ sở · thu chi hằng ngày của chi nhánh";
+  const f = app.mode!;
+  show("ledgerQWrap", !isWeekly(f));
+  if (isWeekly(f)) return renderLedgerWeeks();
+  $("ledgerTitle").textContent = "Sổ " + FUNDS[f] + " · thu chi hằng ngày";
   $("ledgerHead").innerHTML = "<th>Ngày</th><th>Nội dung</th><th class='r'>Thu</th><th class='r'>Chi</th><th class='r'>Số tiền</th><th>Người giao dịch</th><th>Ghi chú</th>";
   const m = month();
-  const l = await api.ledger(m, $<HTMLInputElement>("ledgerQ").value);
+  const l = await api.ledger(f, m, $<HTMLInputElement>("ledgerQ").value);
   if (l.hasCfg) {
     const scope = m ? " trong tháng" : "";
     $("ledgerSummary").textContent = m ? "Tháng " + m.split("-").reverse().join("/") : "Toàn bộ thời gian theo dõi";
@@ -106,7 +108,7 @@ async function renderLedger(): Promise<void> {
       statBlock("Chi" + scope, money(l.chi), "out") + statBlock("Số dư hiện tại", money(l.balance), "");
   } else {
     $("ledgerStats").innerHTML = "";
-    $("ledgerSummary").textContent = "Chưa có số dư đầu cho " + FUNDS.qcs + ". Nhập ở mục “Số dư đầu”.";
+    $("ledgerSummary").textContent = "Chưa có số dư đầu cho " + FUNDS[f] + ". Nhập ở mục “Số dư đầu”.";
   }
   if (!l.rows.length) {
     $("ledgerBody").innerHTML = '<tr><td colspan="7"><div class="empty"><strong>Không có dòng nào</strong>' +
@@ -127,14 +129,15 @@ async function renderLedger(): Promise<void> {
 
 /** Quỹ nóng by week: one row per week; "Chi tiết" opens money out and money in with their lines. */
 async function renderLedgerWeeks(): Promise<void> {
-  $("ledgerTitle").textContent = "Sổ quỹ nóng · gom theo tuần";
+  const f = app.mode!;
+  $("ledgerTitle").textContent = "Sổ " + FUNDS[f] + " · gom theo tuần";
   $("ledgerStats").innerHTML = "";
   const m = month();
-  const v = await api.weeks();
+  const v = await api.weeks(f);
   const weeks = v.weeks.filter((w: Week) => !m || w.items.some((x) => x.t.date.slice(0, 7) === m));
   const totThu = weeks.reduce((s, w) => s + w.thu, 0);
   const totChi = weeks.reduce((s, w) => s + w.chi, 0);
-  $("ledgerSummary").textContent = !v.hasCfg ? "Chưa có số dư đầu cho Quỹ nóng. Nhập ở mục “Số dư đầu”."
+  $("ledgerSummary").textContent = !v.hasCfg ? "Chưa có số dư đầu cho " + FUNDS[f] + ". Nhập ở mục “Số dư đầu”."
     : weeks.length
       ? weeks.length + " tuần · tổng thu " + money(totThu) + " · tổng chi " + money(totChi) + " · số dư hiện tại " + money(v.balance) + " · tick “Chi tiết” để xem từng khoản"
       : "Chưa có tuần nào trong bộ lọc.";
@@ -157,7 +160,7 @@ async function renderLedgerWeeks(): Promise<void> {
     const isMua = (x: WeekItem) => x.e < 0 && x.t.type === "chi" && x.t.danhmuc.startsWith("Mua ngoài");
     const branches = [
       { cat: "Mua ngoài", cls: "out", items: w.items.filter(isMua) },
-      { cat: "Quỹ nóng", cls: "out", items: w.items.filter((x) => x.e < 0 && !isMua(x)) },
+      { cat: FUNDS[f], cls: "out", items: w.items.filter((x) => x.e < 0 && !isMua(x)) },
       { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
     ];
     for (const br of branches) {
@@ -207,13 +210,15 @@ async function renderTab(name: string): Promise<void> {
   if (name === "caidat") renderSettings();
 }
 
-/** Highlight the sidebar item for the open screen. "Sổ quỹ" appears twice, once per fund. */
+/** Highlight the sidebar item for the open screen. "Sổ" appears in both fund lanes; only one lane shows. */
 function markTabs(): void {
   let title = "";
   document.querySelectorAll<HTMLElement>(".tab").forEach((b) => {
-    const on = b.dataset.tab === app.tab && (!b.dataset.fund || b.dataset.fund === ledgerFund);
+    const lane = b.closest(".lane-qcs,.lane-q5");
+    const visible = !lane || lane.classList.contains(isWeekly(app.mode) ? "lane-q5" : "lane-qcs");
+    const on = visible && b.dataset.tab === app.tab;
     b.setAttribute("aria-selected", String(on));
-    if (on) title = (b.dataset.fund ? (b.dataset.fund === "q5" ? "Quỹ nóng · " : "Quỹ cơ sở · ") : "") + b.textContent;
+    if (on) title = (lane && app.mode ? FUNDS[app.mode] + " · " : "") + b.textContent;
   });
   $("pageTitle").textContent = title;
 }
@@ -247,17 +252,17 @@ function onRowClick(e: Event): void {
 }
 
 function wire(): void {
-  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.addEventListener("click", () => {
-    if (b.dataset.fund) ledgerFund = b.dataset.fund as Fund;
-    setTab(b.dataset.tab!);
-  }));
+  document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab!)));
   document.querySelectorAll<HTMLElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.goto!)));
   $("btnNew").addEventListener("click", () => openEntry(null, app.mode || "qcs"));
-  document.querySelectorAll<HTMLElement>("[data-pick]").forEach((b) => b.addEventListener("click", () => enterFund(b.dataset.pick as Fund)));
+  $("pickGrid").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-pick],[data-add-fund]");
+    if (b?.dataset.pick) enterFund(b.dataset.pick);
+    else if (b) void addFund();
+  });
   $("btnSwitch").addEventListener("click", () => void showChooser());
   $("btnTransfer").addEventListener("click", () => { openEntry(null); setEntryType("chuyen"); });
-  $("btnExport").addEventListener("click", () => void exportCSV());
-  // Two entry points: Quỹ cơ sở (thu chi hằng ngày, không giải chi) and Quỹ nóng (thu chi theo tuần).
+  $("btnExport").addEventListener("click", () => void exportSo(null));
   $("fundCards").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-flow-new],[data-flow-open]");
     if (!b) return;
@@ -265,16 +270,10 @@ function wire(): void {
       openEntry(null, b.dataset.flowNew as Fund);
       return;
     }
-    ledgerFund = b.dataset.flowOpen as Fund;
     setTab("so");
   });
   $("ledgerMonth").addEventListener("input", () => void safe(renderLedger()));
   $("ledgerQ").addEventListener("input", () => void safe(renderLedger()));
-  $("ledgerFundSeg").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-    ledgerFund = b.dataset.f as Fund;
-    markTabs();
-    void safe(renderLedger());
-  }));
   $("ledgerBody").addEventListener("click", (e) => {
     const wk = (e.target as HTMLElement).closest<HTMLInputElement>("[data-ledger-week]");
     if (wk) { ledgerOpen[wk.dataset.ledgerWeek!] = wk.checked; void safe(renderLedger()); return; }
@@ -298,6 +297,9 @@ async function start(): Promise<void> {
     app.dbPath = info.dbPath;
     app.categories = info.categories;
     app.config = info.config;
+    app.funds = info.funds;
+    setFunds(info.funds);
+    fillFundSelects(info.funds);
   } catch (e) {
     setStatus(false, "Không mở được dữ liệu: " + errText(e));
     $<HTMLButtonElement>("btnNew").disabled = true;
@@ -309,30 +311,65 @@ async function start(): Promise<void> {
   await showChooser();
 }
 
-/** Start screen: balance and number of open reminders per fund. */
+/** Start screen: one card per fund with its balance and open reminders, and a card to add a fund. */
 async function showChooser(): Promise<void> {
   app.mode = null;
   $("shell").hidden = true;
   $("chooser").hidden = false;
+  let o = null;
   try {
-    const o = await api.overview();
-    for (const s of o.funds) {
-      $("pickBal-" + s.fund).textContent = s.cfg ? money(s.balance) : "Chưa có số dư đầu";
-      const n = o.reminders.filter((r) => r.t.fund === s.fund).length;
-      const badge = $("pickBadge-" + s.fund);
-      badge.hidden = n === 0;
-      badge.textContent = String(n);
-    }
+    o = await api.overview();
   } catch (e) {
     $("pickHint").textContent = errText(e);
+  }
+  $("pickGrid").innerHTML = app.funds.map((f) => {
+    const s = o?.funds.find((x) => x.fund === f.code);
+    const n = o ? o.reminders.filter((r) => r.t.fund === f.code).length : 0;
+    return '<button class="pick lane-' + (f.weekly ? "q5" : "qcs") + '" type="button" data-pick="' + esc(f.code) + '">' +
+      '<span class="pick-badge"' + (n ? "" : " hidden") + ">" + n + "</span>" +
+      '<span class="pick-name">' + esc(f.name) + "</span>" +
+      '<span class="pick-note">' + fundDesc(f.code) + "</span>" +
+      '<span class="pick-bal num">' + (!s ? "" : s.cfg ? money(s.balance) : "Chưa có số dư đầu") + "</span></button>";
+  }).join("") +
+    '<button class="pick pick-add" type="button" data-add-fund="1"><span class="pick-name">+ Thêm quỹ</span>' +
+    '<span class="pick-note">Tạo một quỹ mới với số dư đầu riêng</span></button>';
+}
+
+/** Ask for name, kind and opening balance, then create the fund and open it. */
+async function addFund(): Promise<void> {
+  const ok = await confirmDialog("Thêm quỹ",
+    '<div class="form-grid">' +
+    '<label class="field" style="grid-column:1/-1"><span>Tên quỹ</span><input type="text" id="nfName" maxlength="60" placeholder="Ví dụ: Quỹ TACO"></label>' +
+    '<label class="field" style="grid-column:1/-1"><span>Cách ghi sổ</span><select id="nfWeekly">' +
+    '<option value="0">Thu chi hằng ngày, ghi thẳng vào sổ (như Quỹ cơ sở)</option>' +
+    '<option value="1">Thu chi theo tuần, chi trước rồi chờ giải chi (như Quỹ nóng)</option></select></label>' +
+    '<label class="field"><span>Tính từ ngày</span><input type="date" id="nfDate" value="' + esc(app.today) + '"></label>' +
+    '<label class="field"><span>Số dư đầu (đ)</span><input type="number" inputmode="numeric" step="1" id="nfSo" value="0"></label>' +
+    "</div>", "Tạo quỹ");
+  if (!ok) return;
+  const name = $<HTMLInputElement>("nfName").value;
+  const so = Math.round(Number($<HTMLInputElement>("nfSo").value));
+  try {
+    const f = await api.addFund(name, $<HTMLSelectElement>("nfWeekly").value === "1",
+      { ngay: $<HTMLInputElement>("nfDate").value, so: Number.isFinite(so) ? so : 0 });
+    const info = await api.appInfo();
+    app.funds = info.funds;
+    app.config = info.config;
+    setFunds(info.funds);
+    fillFundSelects(info.funds);
+    toast("Đã tạo " + f.name);
+    enterFund(f.code);
+  } catch (e) {
+    toast(errText(e));
   }
 }
 
 /** Open the app for one fund: the sidebar and overview show only that fund (plus shared screens). */
 function enterFund(f: Fund): void {
+  const kind = isWeekly(f) ? "q5" : "qcs";
   app.mode = f;
-  document.body.dataset.mode = f;
-  ledgerFund = f;
+  document.body.dataset.mode = kind;
+  $("laneName-" + kind).textContent = FUNDS[f];
   $<HTMLSelectElement>("cFund").value = f;
   $("chooser").hidden = true;
   $("shell").hidden = false;

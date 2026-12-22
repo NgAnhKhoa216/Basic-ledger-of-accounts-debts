@@ -1,11 +1,30 @@
 // Small display helpers shared by every screen. Formatting only, no money math.
-import type { Fund, Step, Tx } from "./api";
+import type { Fund, FundInfo, Step, Tx } from "./api";
 
+/** Fund code → name. Filled from the backend at start and when a fund is added (see setFunds). */
 export const FUNDS: Record<Fund, string> = { qcs: "Quỹ cơ sở", q5: "Quỹ nóng" };
-export const FUNDS_DESC: Record<Fund, string> = {
-  qcs: "Thu chi hằng ngày, không cần giải chi",
-  q5: "Thu chi theo tuần, chi trước rồi chờ giải chi",
-};
+const WEEKLY: Record<Fund, boolean> = { q5: true };
+export const isWeekly = (f: Fund | null | undefined): boolean => !!f && !!WEEKLY[f];
+export const fundDesc = (f: Fund): string =>
+  isWeekly(f) ? "Thu chi theo tuần, chi trước rồi chờ giải chi" : "Thu chi hằng ngày, không cần giải chi";
+
+export function setFunds(list: FundInfo[]): void {
+  for (const f of list) {
+    FUNDS[f.code] = f.name;
+    WEEKLY[f.code] = f.weekly;
+  }
+}
+
+/** Put every fund into the fund pickers (entry form, transfer, kiểm quỹ), keeping each one's choice. */
+export function fillFundSelects(list: FundInfo[]): void {
+  const opts = list.map((f) => '<option value="' + esc(f.code) + '">' + esc(f.name) + "</option>").join("");
+  for (const id of ["eFund", "eFrom", "eTo", "cFund"]) {
+    const sel = $<HTMLSelectElement>(id);
+    const keep = sel.value;
+    sel.innerHTML = opts;
+    if (keep && list.some((f) => f.code === keep)) sel.value = keep;
+  }
+}
 export const MA_CS = "DBT";
 export const DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200];
 

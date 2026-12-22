@@ -57,6 +57,7 @@ struct AppInfo {
     db_path: String,
     categories: Vec<String>,
     config: Config,
+    funds: Vec<FundInfo>,
 }
 
 #[tauri::command]
@@ -67,6 +68,7 @@ fn app_info(state: State<AppState>) -> R<AppInfo> {
         db_path: state.db_path.display().to_string(),
         categories: db::get_categories(&conn)?,
         config: db::get_config(&conn)?,
+        funds: db::list_funds(&conn)?,
     })
 }
 
@@ -77,9 +79,9 @@ fn get_overview(state: State<AppState>) -> R<calc::Overview> {
 }
 
 #[tauri::command]
-fn get_ledger(state: State<AppState>, month: String, q: String) -> R<calc::Ledger> {
+fn get_ledger(state: State<AppState>, fund: Fund, month: String, q: String) -> R<calc::Ledger> {
     let (txs, cfg) = load(&*lock(&state)?)?;
-    Ok(calc::ledger(&txs, &cfg, Fund::Qcs, &month, &q, today()))
+    Ok(calc::ledger(&txs, &cfg, fund, &month, &q, today()))
 }
 
 #[derive(Serialize)]
@@ -91,12 +93,12 @@ struct WeeksView {
 }
 
 #[tauri::command]
-fn get_weeks(state: State<AppState>) -> R<WeeksView> {
+fn get_weeks(state: State<AppState>, fund: Fund) -> R<WeeksView> {
     let (txs, cfg) = load(&*lock(&state)?)?;
     Ok(WeeksView {
-        has_cfg: cfg.q5.is_some(),
-        balance: calc::fund_balance(&txs, &cfg, Fund::Q5),
-        weeks: calc::build_weeks(&txs, &cfg),
+        has_cfg: cfg.get(fund).is_some(),
+        balance: calc::fund_balance(&txs, &cfg, fund),
+        weeks: calc::build_weeks(&txs, &cfg, fund),
     })
 }
 
@@ -107,28 +109,18 @@ fn get_refunds(state: State<AppState>) -> R<Vec<calc::RefundGroup>> {
 }
 
 #[tauri::command]
-fn get_mua_ngoai(state: State<AppState>) -> R<Vec<calc::MuaNgoaiWeek>> {
+fn get_mua_ngoai(state: State<AppState>, fund: Fund) -> R<Vec<calc::MuaNgoaiWeek>> {
     let (txs, cfg) = load(&*lock(&state)?)?;
-    Ok(calc::mua_ngoai_weeks(&txs, &cfg))
-}
-
-#[derive(Serialize)]
-struct ReportView {
-    qcs: Vec<calc::DayRow>,
-    q5: Vec<calc::DayRow>,
+    Ok(calc::mua_ngoai_weeks(&txs, &cfg, fund))
 }
 
 #[tauri::command]
-fn get_report(state: State<AppState>, month: String) -> R<ReportView> {
+fn get_report(state: State<AppState>, fund: Fund, month: String) -> R<Vec<calc::DayRow>> {
     if !valid_month(&month) {
         return Err("Chọn tháng.".into());
     }
     let (txs, cfg) = load(&*lock(&state)?)?;
-    let days = calc::month_days(&month);
-    Ok(ReportView {
-        qcs: calc::fund_month(&txs, &cfg, Fund::Qcs, &days),
-        q5: calc::fund_month(&txs, &cfg, Fund::Q5, &days),
-    })
+    Ok(calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month)))
 }
 
 #[tauri::command]
@@ -177,11 +169,16 @@ fn refund_group(state: State<AppState>, ids: Vec<String>) -> R<Tx> {
 
 /// Tick "Đã làm hồ sơ" for a whole week (cat = None) or one category of it.
 #[tauri::command]
-fn set_week_hoso(state: State<AppState>, week: String, cat: Option<String>, val: bool) -> R<usize> {
+fn set_week_hoso(state: State<AppState>, fund: Fund, week: String, cat: Option<String>, val: bool) -> R<usize> {
     let mut conn = lock(&state)?;
     let (txs, cfg) = load(&conn)?;
-    let ids = calc::hoso_scope(&txs, &cfg, &week, cat.as_deref());
+    let ids = calc::hoso_scope(&txs, &cfg, fund, &week, cat.as_deref());
     db::set_hoso(&mut conn, &ids, val, &today_iso())
+}
+
+#[tauri::command]
+fn add_fund(state: State<AppState>, name: String, weekly: bool, start: FundCfg) -> R<FundInfo> {
+    service::add_fund(&mut *lock(&state)?, &name, weekly, &start, now_ms())
 }
 
 #[tauri::command]
@@ -201,20 +198,14 @@ fn save_count(state: State<AppState>, fund: Fund, date: String, qty: BTreeMap<St
 
 // ---------- files ----------
 
+/// Sổ of one fund in the user's workbook layout, for one month or (month = None) since the start date.
 #[tauri::command]
-fn export_tx_csv(state: State<AppState>, path: String) -> R<usize> {
-    let txs = db::all_tx(&*lock(&state)?)?;
-    write_file(&path, backup::transactions_csv(&txs).as_bytes())?;
-    Ok(txs.len())
-}
-
-#[tauri::command]
-fn export_report_csv(state: State<AppState>, month: String, path: String) -> R<()> {
-    if !valid_month(&month) {
+fn export_report_xlsx(state: State<AppState>, fund: Fund, month: Option<String>, path: String) -> R<usize> {
+    if month.as_deref().is_some_and(|m| !valid_month(m)) {
         return Err("Chọn tháng.".into());
     }
     let (txs, cfg) = load(&*lock(&state)?)?;
-    write_file(&path, backup::report_csv(&txs, &cfg, &month).as_bytes())
+    excel::report(&txs, &cfg, fund, month.as_deref(), &path)
 }
 
 #[tauri::command]
@@ -306,11 +297,11 @@ pub fn run() {
             refund,
             refund_group,
             set_week_hoso,
+            add_fund,
             save_config,
             save_categories,
             save_count,
-            export_tx_csv,
-            export_report_csv,
+            export_report_xlsx,
             backup_json,
             export_xlsx,
             restore_preview,

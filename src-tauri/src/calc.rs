@@ -129,7 +129,7 @@ pub fn month_totals(txs: &[Tx], f: Fund, month: &str) -> InOut {
 /// Hồ sơ chứng từ only matters for spending the company pays back: every Quỹ nóng chi, and an old
 /// Quỹ cơ sở chi that was marked "chờ giải chi". A normal Quỹ cơ sở chi goes straight into the book.
 pub fn needs_hoso(t: &Tx) -> bool {
-    t.kind == TxType::Chi && (t.fund == Some(Fund::Q5) || t.cho || !t.da_ve.is_empty())
+    t.kind == TxType::Chi && (t.fund.is_some_and(Fund::weekly) || t.cho || !t.da_ve.is_empty())
 }
 
 /// Chi rows of this fund that still need hồ sơ.
@@ -139,7 +139,7 @@ pub fn pending_count(txs: &[Tx], f: Fund) -> usize {
 
 /// A chi waits for giải chi until the money comes back. Every Quỹ nóng chi waits; a Quỹ cơ sở chi waits only if ticked.
 pub fn is_waiting(t: &Tx) -> bool {
-    t.kind == TxType::Chi && t.da_ve.is_empty() && (t.cho || t.fund == Some(Fund::Q5))
+    t.kind == TxType::Chi && t.da_ve.is_empty() && (t.cho || t.fund.is_some_and(Fund::weekly))
 }
 
 pub fn pending_refunds(txs: &[Tx]) -> Vec<&Tx> {
@@ -262,7 +262,7 @@ pub fn short_range(a: &str, b: &str) -> String {
 }
 
 pub fn is_mua_ngoai(t: &Tx) -> bool {
-    t.kind == TxType::Chi && t.fund == Some(Fund::Q5) && t.danhmuc.starts_with("Mua ngoài")
+    t.kind == TxType::Chi && t.fund.is_some_and(Fund::weekly) && t.danhmuc.starts_with("Mua ngoài")
 }
 
 pub fn unit_price(t: &Tx) -> i64 {
@@ -329,13 +329,13 @@ pub struct Week {
 }
 
 /// Quỹ nóng rows grouped by week, newest week first, with the running balance.
-pub fn build_weeks(txs: &[Tx], cfg: &Config) -> Vec<Week> {
-    let rows = fund_rows(txs, cfg, Fund::Q5);
-    let mut bal = cfg.q5.as_ref().map(|c| c.so).unwrap_or(0);
+pub fn build_weeks(txs: &[Tx], cfg: &Config, f: Fund) -> Vec<Week> {
+    let rows = fund_rows(txs, cfg, f);
+    let mut bal = cfg.get(f).map(|c| c.so).unwrap_or(0);
     let mut weeks: Vec<Week> = vec![];
     for t in rows {
         let k = week_key(&t.date);
-        let e = effect(t, Fund::Q5);
+        let e = effect(t, f);
         bal += e;
         let w = match weeks.iter().position(|w| w.key == k) {
             Some(i) => &mut weeks[i],
@@ -406,8 +406,8 @@ fn round_div(a: i64, b: i64) -> i64 {
 }
 
 /// Ids of the money-out lines a "Đã làm hồ sơ" tick applies to: a whole week, or one category in it.
-pub fn hoso_scope(txs: &[Tx], cfg: &Config, week: &str, cat: Option<&str>) -> Vec<String> {
-    build_weeks(txs, cfg)
+pub fn hoso_scope(txs: &[Tx], cfg: &Config, f: Fund, week: &str, cat: Option<&str>) -> Vec<String> {
+    build_weeks(txs, cfg, f)
         .into_iter()
         .filter(|w| w.key == week)
         .flat_map(|w| w.items)
@@ -428,8 +428,8 @@ pub struct MuaNgoaiWeek {
     pub hoso_done: usize,
 }
 
-pub fn mua_ngoai_weeks(txs: &[Tx], cfg: &Config) -> Vec<MuaNgoaiWeek> {
-    build_weeks(txs, cfg)
+pub fn mua_ngoai_weeks(txs: &[Tx], cfg: &Config, f: Fund) -> Vec<MuaNgoaiWeek> {
+    build_weeks(txs, cfg, f)
         .into_iter()
         .filter_map(|w| {
             let items: Vec<Tx> = w.items.iter().filter(|x| is_mua_ngoai(&x.t)).map(|x| x.t.clone()).collect();
@@ -605,9 +605,12 @@ pub struct Overview {
 pub fn overview(txs: &[Tx], cfg: &Config, today: NaiveDate) -> Overview {
     let month = iso(today)[..7].to_string();
     let waiting = pending_refunds(txs);
-    let funds = Fund::ALL
-        .iter()
-        .map(|&f| FundSummary {
+    // Built-in funds always show; an added fund always has a start date. A fund only seen in a
+    // restore file the user then cancelled has neither, and stays hidden.
+    let funds = Fund::all()
+        .into_iter()
+        .filter(|&f| f == Fund::Qcs || f == Fund::Q5 || cfg.get(f).is_some())
+        .map(|f| FundSummary {
             fund: f,
             cfg: cfg.get(f).cloned(),
             balance: fund_balance(txs, cfg, f),
@@ -621,7 +624,7 @@ pub fn overview(txs: &[Tx], cfg: &Config, today: NaiveDate) -> Overview {
     Overview {
         funds,
         net_loan: net_loan(txs),
-        has_cfg: cfg.qcs.is_some() || cfg.q5.is_some(),
+        has_cfg: !cfg.is_empty(),
         recent: all.iter().rev().take(8).map(|t| (*t).clone()).collect(),
         reminders: overdue_items(txs, today),
     }

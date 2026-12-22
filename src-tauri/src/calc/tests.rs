@@ -40,10 +40,10 @@ fn chuyen(id: &str, date: &str, from: Fund, to: Fund, a: i64) -> Tx {
     t
 }
 fn cfg(qcs: (&str, i64), q5: (&str, i64)) -> Config {
-    Config {
-        qcs: Some(FundCfg { ngay: qcs.0.into(), so: qcs.1 }),
-        q5: Some(FundCfg { ngay: q5.0.into(), so: q5.1 }),
-    }
+    let mut c = Config::default();
+    c.set(Fund::Qcs, Some(FundCfg { ngay: qcs.0.into(), so: qcs.1 }));
+    c.set(Fund::Q5, Some(FundCfg { ngay: q5.0.into(), so: q5.1 }));
+    c
 }
 fn d(s: &str) -> NaiveDate {
     NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
@@ -122,7 +122,7 @@ fn same_day_rows_follow_creation_order() {
     a.created_at = 20;
     let mut b = chi("b", "2026-01-02", Fund::Q5, 30);
     b.created_at = 10;
-    let weeks = build_weeks(&[a, b], &c);
+    let weeks = build_weeks(&[a, b], &c, Fund::Q5);
     let bals: Vec<i64> = weeks[0].items.iter().map(|x| x.bal).collect();
     assert_eq!(weeks[0].items[0].t.id, "b");
     assert_eq!(bals, vec![-30, 70]);
@@ -173,7 +173,7 @@ fn weekly_totals_and_end_balance() {
         s,
         chuyen("t", "2026-12-10", Fund::Q5, Fund::Qcs, 50_000),
     ];
-    let w = build_weeks(&txs, &c);
+    let w = build_weeks(&txs, &c, Fund::Q5);
     assert_eq!(w.len(), 2);
     let cur = &w[0];
     assert_eq!(cur.key, "2026-12-07");
@@ -186,7 +186,7 @@ fn weekly_totals_and_end_balance() {
     assert!(!cur.is_done);
     assert_eq!(w[1].end, 5_000_000);
     // A week with money out all done is "done"; a week with only money in is not.
-    assert!(!build_weeks(&[thu("y", "2026-12-03", Fund::Q5, 1)], &c)[0].is_done);
+    assert!(!build_weeks(&[thu("y", "2026-12-03", Fund::Q5, 1)], &c, Fund::Q5)[0].is_done);
 }
 
 #[test]
@@ -195,10 +195,10 @@ fn hoso_scope_by_week_and_category() {
     let mut m = chi("m", "2026-12-08", Fund::Q5, 2);
     m.danhmuc = "Mua ngoài / hàng hóa".into();
     let txs = vec![m, chi("k", "2026-12-08", Fund::Q5, 3), thu("in", "2026-12-08", Fund::Q5, 9)];
-    let mut all = hoso_scope(&txs, &c, "2026-12-07", None);
+    let mut all = hoso_scope(&txs, &c, Fund::Q5, "2026-12-07", None);
     all.sort();
     assert_eq!(all, vec!["k", "m"]);
-    assert_eq!(hoso_scope(&txs, &c, "2026-12-07", Some("Mua ngoài")), vec!["m"]);
+    assert_eq!(hoso_scope(&txs, &c, Fund::Q5, "2026-12-07", Some("Mua ngoài")), vec!["m"]);
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn quantity_times_price() {
     let mut legacy = chi("l", "2026-12-09", Fund::Q5, 50_000);
     legacy.danhmuc = "Mua ngoài".into();
     legacy.dongia = None;
-    let w = mua_ngoai_weeks(&[m.clone(), legacy.clone()], &c);
+    let w = mua_ngoai_weeks(&[m.clone(), legacy.clone()], &c, Fund::Q5);
     assert_eq!(w[0].total, 86_000);
     assert_eq!(unit_price(&m), 12_000);
     assert_eq!(unit_price(&legacy), 50_000);

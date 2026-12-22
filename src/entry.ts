@@ -2,7 +2,7 @@
 import { api, type Fund, type Tx, type TxType } from "./api";
 import { resetCatDraft } from "./settings";
 import { app } from "./state";
-import { $, errText, money, show, toast, esc } from "./util";
+import { $, errText, esc, isWeekly, money, show, toast } from "./util";
 
 let editing: Tx | null = null;
 let entryType: TxType = "thu";
@@ -53,9 +53,9 @@ function updateTotal(): void {
 
 function updateChoVisibility(): void {
   // Quỹ cơ sở has no giải chi. Only an old row already marked "chờ" still shows the box.
-  $("eChoWrap").hidden = !(entryType === "chi" && val("eFund") === "qcs" && !!editing?.cho && !editing.daVe);
+  $("eChoWrap").hidden = !(entryType === "chi" && !isWeekly(val("eFund")) && !!editing?.cho && !editing.daVe);
   // Quỹ cơ sở goes straight into the book: no category, no hồ sơ (an old row that has them keeps them).
-  const plain = val("eFund") === "qcs" && !editing?.danhmuc && !editing?.cho && !editing?.daVe;
+  const plain = !isWeekly(val("eFund")) && !editing?.danhmuc && !editing?.cho && !editing?.daVe;
   $("eDoneWrap").hidden = entryType !== "chi" || plain;
   $("eCatWrap").hidden = entryType === "chuyen" || plain;
 }
@@ -85,8 +85,10 @@ export function openEntry(t: Tx | null, fund: Fund = "qcs"): void {
   set("eAmount", t ? (t.dongia != null ? t.dongia : t.amount) : "");
   updateTotal();
   set("eFund", t && t.fund ? t.fund : fund);
-  set("eFrom", t && t.from ? t.from : "qcs");
-  set("eTo", t && t.to ? t.to : "q5");
+  // A new transfer starts from the fund being worked on, to the next fund in the list.
+  const from = t && t.from ? t.from : app.mode || "qcs";
+  set("eFrom", from);
+  set("eTo", t && t.to ? t.to : app.funds.find((f) => f.code !== from)?.code || "q5");
   // A category that was renamed or deleted still shows on the row being edited.
   if (t && t.danhmuc && !app.categories.includes(t.danhmuc)) {
     $("eCat").insertAdjacentHTML("beforeend", "<option>" + esc(t.danhmuc) + "</option>");

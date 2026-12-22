@@ -5,7 +5,6 @@
 //! phienBan 1 = written by the HTML app, 2 = written by this app (amounts are integers).
 //! Restore merges by id: rows with the same id are replaced, nothing else is deleted.
 
-use crate::calc;
 use crate::db::{self, Result};
 use crate::model::*;
 use rusqlite::Connection;
@@ -25,11 +24,12 @@ pub fn export_json(conn: &Connection, now_iso: &str) -> Result<String> {
     let txs = db::all_tx(conn)?;
     let cfg = db::get_config(conn)?;
     let counts = db::all_counts(conn)?;
-    let cfg_val = if cfg.qcs.is_none() && cfg.q5.is_none() { Value::Null } else { serde_json::to_value(&cfg).unwrap() };
+    let cfg_val = if cfg.is_empty() { Value::Null } else { serde_json::to_value(&cfg).unwrap() };
     let data = json!({
         "phienBan": BACKUP_VERSION,
         "ungDung": "So quy co so (desktop)",
         "xuatLuc": now_iso,
+        "quy": db::list_funds(conn)?,
         "cauhinhQuy": cfg_val,
         "danhmuc": db::get_categories(conn)?,
         "giaodich": txs.iter().map(|t| json!({ "id": t.id, "data": tx_data(t) })).collect::<Vec<_>>(),
@@ -46,6 +46,8 @@ pub fn export_json(conn: &Connection, now_iso: &str) -> Result<String> {
 #[derive(Debug, Clone, Default)]
 pub struct Parsed {
     pub version: i64,
+    /// Funds listed in the file (JSON backups from this app). Added where this database lacks them.
+    pub funds: Vec<FundInfo>,
     pub cfg: Option<Config>,
     pub categories: Option<Vec<String>>,
     pub txs: Vec<Tx>,
@@ -65,6 +67,8 @@ pub struct Preview {
     pub count_replace: usize,
     pub replaces_config: bool,
     pub replaces_categories: bool,
+    /// Names of funds the file adds.
+    pub new_funds: Vec<String>,
 }
 
 // ---------- reading old and new files ----------
@@ -218,17 +222,14 @@ fn parse_count(id: &str, o: &Map<String, Value>) -> std::result::Result<CashCoun
 fn parse_cfg(v: &Value) -> std::result::Result<Option<Config>, String> {
     let Value::Object(o) = v else { return Ok(None) };
     let mut cfg = Config::default();
-    for f in Fund::ALL {
+    for f in Fund::all() {
         if let Some(Value::Object(c)) = o.get(f.code()) {
             let ngay = s(c, "ngay");
             if !valid_date(&ngay) {
                 return Err(format!("Số dư đầu {}: ngày “{ngay}” không hợp lệ", f.name()));
             }
             let so = money(c.get("so"), "Số dư đầu")?.unwrap_or(0);
-            match f {
-                Fund::Qcs => cfg.qcs = Some(FundCfg { ngay, so }),
-                Fund::Q5 => cfg.q5 = Some(FundCfg { ngay, so }),
-            }
+            cfg.set(f, Some(FundCfg { ngay, so }));
         }
     }
     Ok(Some(cfg))
@@ -252,6 +253,35 @@ pub fn parse_value(d: &Value) -> Result<Parsed> {
     }
     let mut errors = vec![];
     let mut p = Parsed { version, ..Default::default() };
+    // Funds first: rows below name them by code.
+    if let Some(Value::Array(list)) = d.get("quy") {
+        for v in list {
+            let Ok(f) = serde_json::from_value::<FundInfo>(v.clone()) else {
+                errors.push(format!("Quỹ không hợp lệ: {v}"));
+                continue;
+            };
+            let (code, name) = (f.code.trim(), f.name.trim());
+            if code.is_empty() || name.is_empty() {
+                errors.push(format!("Quỹ thiếu mã hoặc tên: {v}"));
+                continue;
+            }
+            match Fund::parse(code) {
+                Some(have) if have.name() != name => {
+                    errors.push(format!("Quỹ mã {code} trong file tên “{name}”, máy này tên “{}”", have.name()));
+                }
+                Some(_) => p.funds.push(FundInfo { code: code.into(), name: name.into(), weekly: f.weekly }),
+                None if Fund::all().iter().any(|x| x.name().to_lowercase() == name.to_lowercase()) => {
+                    errors.push(format!("Quỹ “{name}” trong file có mã khác với quỹ cùng tên trên máy này"));
+                }
+                None => {
+                    // Known for this run only, so the rows can be checked; stored only by `apply`.
+                    let info = FundInfo { code: code.into(), name: name.into(), weekly: f.weekly };
+                    Fund::register(&info);
+                    p.funds.push(info);
+                }
+            }
+        }
+    }
     match d.get("cauhinhQuy").map(parse_cfg).transpose() {
         Ok(c) => p.cfg = c.flatten(),
         Err(e) => errors.push(e),
@@ -336,12 +366,19 @@ pub fn preview(conn: &Connection, p: &Parsed) -> Result<Preview> {
         count_replace,
         replaces_config: p.cfg.is_some(),
         replaces_categories: p.categories.is_some(),
+        new_funds: {
+            let have = db::list_funds(conn)?;
+            p.funds.iter().filter(|f| !have.iter().any(|h| h.code == f.code)).map(|f| f.name.clone()).collect()
+        },
     })
 }
 
 /// Write everything in one transaction: either the whole file is restored or nothing is.
 pub fn apply(conn: &mut Connection, p: &Parsed) -> Result<usize> {
     let tx = db::begin(conn)?;
+    for f in &p.funds {
+        db::put_fund(&tx, f)?;
+    }
     if let Some(c) = &p.cfg {
         db::put_config(&tx, c)?;
     }
@@ -356,82 +393,4 @@ pub fn apply(conn: &mut Connection, p: &Parsed) -> Result<usize> {
     }
     db::commit(tx)?;
     Ok(p.txs.len() + p.counts.len())
-}
-
-// ---------- CSV ----------
-
-fn csv(rows: &[Vec<String>]) -> String {
-    // BOM + CRLF + every cell quoted: opens correctly in Excel with Vietnamese text.
-    let body = rows
-        .iter()
-        .map(|r| r.iter().map(|v| format!("\"{}\"", v.replace('"', "\"\""))).collect::<Vec<_>>().join(","))
-        .collect::<Vec<_>>()
-        .join("\r\n");
-    format!("\u{feff}{body}")
-}
-
-pub fn transactions_csv(txs: &[Tx]) -> String {
-    let mut rows = vec![[
-        "Ngày", "Quỹ", "Loại", "Nội dung", "Danh mục", "Thu", "Chi", "Chuyển từ", "Chuyển đến", "Người giao dịch", "Hồ sơ", "Ghi chú",
-    ]
-    .map(String::from)
-    .to_vec()];
-    for t in calc::sorted(txs) {
-        let is_tr = t.kind == TxType::Chuyen;
-        let amt = t.amount.to_string();
-        let thu = if t.kind == TxType::Thu || (is_tr && t.to.is_some()) { amt.clone() } else { String::new() };
-        let chi = if t.kind == TxType::Chi || (is_tr && t.from.is_some()) { amt } else { String::new() };
-        let name = |f: Option<Fund>| f.map(Fund::name).unwrap_or("").to_string();
-        rows.push(vec![
-            t.date.clone(),
-            if is_tr { String::new() } else { name(t.fund) },
-            t.kind.name().into(),
-            t.noidung.clone(),
-            t.danhmuc.clone(),
-            thu,
-            chi,
-            if is_tr { name(t.from) } else { String::new() },
-            if is_tr { name(t.to) } else { String::new() },
-            t.nguoigd.clone(),
-            if t.hoso { "Có".into() } else { "Chưa".into() },
-            t.ghichu.clone(),
-        ]);
-    }
-    csv(&rows)
-}
-
-pub fn report_csv(txs: &[Tx], cfg: &Config, month: &str) -> String {
-    let days = calc::month_days(month);
-    let qcs = calc::fund_month(txs, cfg, Fund::Qcs, &days);
-    let q5 = calc::fund_month(txs, cfg, Fund::Q5, &days);
-    let n = |v: Option<i64>| v.map(|x| x.to_string()).unwrap_or_default();
-    let (a, b) = (Fund::Qcs.name(), Fund::Q5.name());
-    let mut rows = vec![vec![
-        "Ngày".to_string(),
-        format!("{a} thu"),
-        format!("{a} chi"),
-        format!("{a} số dư cuối ngày"),
-        format!("{b} thu"),
-        format!("{b} chi"),
-        format!("{b} số dư cuối ngày"),
-    ]];
-    if days.is_empty() {
-        return csv(&rows);
-    }
-    let e = String::new;
-    rows.push(vec!["Đầu tháng".into(), e(), e(), n(qcs[0].start), e(), e(), n(q5[0].start)]);
-    for i in 0..days.len() {
-        rows.push(vec![
-            calc::dmy(&days[i]),
-            qcs[i].thu.to_string(),
-            qcs[i].chi.to_string(),
-            n(qcs[i].end),
-            q5[i].thu.to_string(),
-            q5[i].chi.to_string(),
-            n(q5[i].end),
-        ]);
-    }
-    let last = days.len() - 1;
-    rows.push(vec!["Cuối tháng".into(), e(), e(), n(qcs[last].end), e(), e(), n(q5[last].end)]);
-    csv(&rows)
 }

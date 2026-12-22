@@ -4,38 +4,106 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Fund {
-    /// Quỹ cơ sở
-    Qcs,
-    /// Quỹ nóng (Quỹ 5 triệu)
-    Q5,
+/// A quỹ. The two built-in funds are `Fund::Qcs` and `Fund::Q5`; the user can add more, which are
+/// kept in the `funds` table and loaded into a process-wide list at startup (see `db::load_funds`).
+/// Serialized as its code ("qcs", "q5", "f…"), like the HTML app did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Fund(u16);
+
+struct FundEntry {
+    code: &'static str,
+    name: &'static str,
+    weekly: bool,
 }
 
+static FUNDS: std::sync::RwLock<Vec<FundEntry>> = std::sync::RwLock::new(Vec::new());
+
+fn funds() -> std::sync::RwLockReadGuard<'static, Vec<FundEntry>> {
+    {
+        let r = FUNDS.read().unwrap_or_else(|e| e.into_inner());
+        if !r.is_empty() {
+            return r;
+        }
+    }
+    let mut w = FUNDS.write().unwrap_or_else(|e| e.into_inner());
+    if w.is_empty() {
+        w.push(FundEntry { code: "qcs", name: "Quỹ cơ sở", weekly: false });
+        w.push(FundEntry { code: "q5", name: "Quỹ nóng", weekly: true });
+    }
+    drop(w);
+    FUNDS.read().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What the frontend needs to show a fund.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FundInfo {
+    pub code: String,
+    pub name: String,
+    /// Thu chi theo tuần with giải chi, like Quỹ nóng. Otherwise thu chi thẳng vào sổ, like Quỹ cơ sở.
+    pub weekly: bool,
+}
+
+#[allow(non_upper_case_globals)]
 impl Fund {
-    pub const ALL: [Fund; 2] = [Fund::Qcs, Fund::Q5];
+    /// Quỹ cơ sở
+    pub const Qcs: Fund = Fund(0);
+    /// Quỹ nóng (Quỹ 5 triệu)
+    pub const Q5: Fund = Fund(1);
+
+    /// Every fund, built-in first, then in the order they were added.
+    pub fn all() -> Vec<Fund> {
+        (0..funds().len() as u16).map(Fund).collect()
+    }
 
     pub fn code(self) -> &'static str {
-        match self {
-            Fund::Qcs => "qcs",
-            Fund::Q5 => "q5",
-        }
+        funds()[self.0 as usize].code
     }
 
     pub fn name(self) -> &'static str {
-        match self {
-            Fund::Qcs => "Quỹ cơ sở",
-            Fund::Q5 => "Quỹ nóng",
-        }
+        funds()[self.0 as usize].name
+    }
+
+    pub fn weekly(self) -> bool {
+        funds()[self.0 as usize].weekly
+    }
+
+    pub fn info(self) -> FundInfo {
+        FundInfo { code: self.code().into(), name: self.name().into(), weekly: self.weekly() }
     }
 
     pub fn parse(s: &str) -> Option<Fund> {
-        match s {
-            "qcs" => Some(Fund::Qcs),
-            "q5" => Some(Fund::Q5),
-            _ => None,
+        funds().iter().position(|e| e.code == s).map(|i| Fund(i as u16))
+    }
+
+    /// Add a fund to the list (or return it if the code is already there).
+    /// Names live for the whole run; a handful of funds is all this ever holds.
+    pub fn register(f: &FundInfo) -> Fund {
+        if let Some(x) = Fund::parse(&f.code) {
+            return x;
         }
+        let mut w = FUNDS.write().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = w.iter().position(|e| e.code == f.code) {
+            return Fund(i as u16);
+        }
+        w.push(FundEntry {
+            code: Box::leak(f.code.clone().into_boxed_str()),
+            name: Box::leak(f.name.clone().into_boxed_str()),
+            weekly: f.weekly,
+        });
+        Fund((w.len() - 1) as u16)
+    }
+}
+
+impl Serialize for Fund {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.code())
+    }
+}
+
+impl<'de> Deserialize<'de> for Fund {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Fund, D::Error> {
+        let s = String::deserialize(d)?;
+        Fund::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("quỹ “{s}” không có")))
     }
 }
 
@@ -118,19 +186,22 @@ pub struct FundCfg {
     pub so: i64,
 }
 
-/// Opening balances. `None` until the user saves "Số dư đầu".
+/// Opening balances by fund code. A fund is missing until the user saves its "Số dư đầu".
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct Config {
-    pub qcs: Option<FundCfg>,
-    pub q5: Option<FundCfg>,
-}
+#[serde(transparent)]
+pub struct Config(pub std::collections::BTreeMap<String, Option<FundCfg>>);
 
 impl Config {
     pub fn get(&self, f: Fund) -> Option<&FundCfg> {
-        match f {
-            Fund::Qcs => self.qcs.as_ref(),
-            Fund::Q5 => self.q5.as_ref(),
-        }
+        self.0.get(f.code()).and_then(Option::as_ref)
+    }
+
+    pub fn set(&mut self, f: Fund, c: Option<FundCfg>) {
+        self.0.insert(f.code().to_string(), c);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.values().all(Option::is_none)
     }
 }
 

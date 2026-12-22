@@ -145,12 +145,8 @@ pub fn export(conn: &Connection, path: &str) -> Result<usize> {
     let ws = wb.add_worksheet().set_name(S_CFG).map_err(xerr)?;
     header(ws, &["Quỹ", "Tính từ ngày", "Số dư đầu"], &f)?;
     let mut r = 1;
-    for fd in Fund::ALL {
-        let c = match fd {
-            Fund::Qcs => &cfg.qcs,
-            Fund::Q5 => &cfg.q5,
-        };
-        if let Some(c) = c {
+    for fd in Fund::all() {
+        if let Some(c) = cfg.get(fd) {
             ws.write_string(r, 0, fd.name()).map_err(xerr)?;
             put_date(ws, r, 1, &c.ngay, &f)?;
             put_money(ws, r, 2, c.so, &f)?;
@@ -235,7 +231,7 @@ fn cell(d: &Data, kind: Col) -> std::result::Result<Value, String> {
             }
         },
         Col::Kind => json!(match_name(&d.to_string(), &[("thu", "Thu"), ("chi", "Chi"), ("chuyen", "Chuyển quỹ"), ("chuyen", "Chuyển")])),
-        Col::Fund => json!(match_name(&d.to_string(), &Fund::ALL.map(|f| (f.code(), f.name())))),
+        Col::Fund => json!(match_name(&d.to_string(), &Fund::all().iter().map(|f| (f.code(), f.name())).collect::<Vec<_>>())),
         Col::Text => match d {
             // Whole numbers typed into a text column (an id, a phone number) must not become "12.0".
             Data::Float(x) if x.fract() == 0.0 => json!(format!("{}", *x as i64)),
@@ -389,4 +385,96 @@ pub fn read(path: &str, now_ms: i64) -> Result<Value> {
 /// Read and check an Excel file. Nothing is written.
 pub fn parse(path: &str, now_ms: i64) -> Result<backup::Parsed> {
     backup::parse_value(&read(path, now_ms)?)
+}
+
+/// Sổ of one fund laid out like the user's paper workbook: NGÀY CHỨNG TỪ, NỘI DUNG, TỒN ĐẦU, THU, CHI, TỒN CUỐI,
+/// one line per giao dịch with the running balance. `month` = None writes every line since the start date.
+/// Money in (tạm ứng, nhận chuyển) is orange, spending and giải chi green, as in that workbook.
+pub fn report(txs: &[Tx], cfg: &Config, fund: Fund, month: Option<&str>, path: &str) -> Result<usize> {
+    use rust_xlsxwriter::{Color, FormatAlign, FormatBorder};
+    use crate::calc;
+    let c = cfg.get(fund).ok_or(format!("Chưa có số dư đầu cho {}.", fund.name()))?;
+    let from = match month {
+        Some(m) => format!("{m}-01").max(c.ngay.clone()),
+        None => c.ngay.clone(),
+    };
+    let opening = calc::balance_before(txs, cfg, fund, &from).unwrap_or(c.so);
+    let rows: Vec<&Tx> = calc::fund_rows(txs, cfg, fund)
+        .into_iter()
+        .filter(|t| t.date.as_str() >= from.as_str() && month.is_none_or(|m| calc::month_of(&t.date) == m))
+        .collect();
+
+    let blue = Color::RGB(0x2F75B5);
+    let base = || Format::new().set_border(FormatBorder::Thin).set_font_name("Times New Roman").set_font_size(12);
+    let head = base().set_bold().set_align(FormatAlign::Center).set_align(FormatAlign::VerticalCenter).set_text_wrap();
+    let head_blue = head.clone().set_font_color(blue);
+    let money = |f: Format| f.set_num_format("#,##0");
+    let date = |f: Format| f.set_num_format("dd/mm/yyyy").set_align(FormatAlign::Center);
+    // (row fill, text colour, fill of the THU/CHI amount cell)
+    let thu_style = (Color::RGB(0xF9D08B), Color::RGB(0xC00000), Color::RGB(0xFFFF00));
+    let chi_style = (Color::RGB(0xA9D08E), Color::Black, Color::RGB(0x8EA9DB));
+
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    let title: String = fund.name().chars().filter(|ch| !"[]:*?/\\".contains(*ch)).take(31).collect();
+    ws.set_name(&title).map_err(xerr)?;
+    let cols = ["NGÀY CHỨNG TỪ", "NỘI DUNG", "TỒN ĐẦU", "THU", "CHI", "TỒN CUỐI"];
+    for (i, h) in cols.iter().enumerate() {
+        let f = if *h == "TỒN ĐẦU" || *h == "TỒN CUỐI" { &head_blue } else { &head };
+        ws.write_string_with_format(0, i as u16, *h, f).map_err(xerr)?;
+    }
+    for (i, w) in [14.0, 60.0, 16.0, 16.0, 16.0, 16.0].into_iter().enumerate() {
+        ws.set_column_width(i as u16, w).map_err(xerr)?;
+    }
+    ws.set_row_height(0, 30).map_err(xerr)?;
+    ws.set_freeze_panes(1, 0).map_err(xerr)?;
+    // Print on landscape pages, all six columns on one page width.
+    ws.set_landscape();
+    ws.set_print_fit_to_pages(1, 0);
+    ws.set_repeat_rows(0, 0).map_err(xerr)?;
+
+    let bold = base().set_bold();
+    ws.write_blank(1, 0, &bold).map_err(xerr)?;
+    ws.write_string_with_format(1, 1, format!("TỒN ĐẦU ({})", fund.name()), &bold).map_err(xerr)?;
+    ws.write_number_with_format(1, 2, opening as f64, &money(bold.clone().set_background_color(Color::RGB(0xFCE4D6)))).map_err(xerr)?;
+    ws.write_blank(1, 3, &bold).map_err(xerr)?;
+    ws.write_blank(1, 4, &bold).map_err(xerr)?;
+    ws.write_number_with_format(1, 5, opening as f64, &money(bold.clone().set_font_color(blue))).map_err(xerr)?;
+
+    let mut bal = opening;
+    for (i, t) in rows.iter().enumerate() {
+        let r = i as u32 + 2;
+        let e = calc::effect(t, fund);
+        // A giải chi THU pays spending back, so it sits with the spending.
+        let (fill, ink, hit) = if e > 0 && t.ve_ref.is_empty() { thu_style } else { chi_style };
+        let cell = base().set_background_color(fill).set_font_color(ink).set_bold();
+        let text = if t.kind == TxType::Chuyen {
+            let what = calc::describe_counterparty(t, fund);
+            if t.noidung.is_empty() { what } else { format!("{what} - {}", t.noidung) }
+        } else if t.noidung.is_empty() {
+            t.danhmuc.clone()
+        } else {
+            t.noidung.clone()
+        };
+        match ExcelDateTime::parse_from_str(&t.date) {
+            Ok(d) => ws.write_datetime_with_format(r, 0, &d, &date(cell.clone())),
+            Err(_) => ws.write_string_with_format(r, 0, &t.date, &cell),
+        }
+        .map_err(xerr)?;
+        ws.write_string_with_format(r, 1, &text, &cell).map_err(xerr)?;
+        ws.write_number_with_format(r, 2, bal as f64, &money(cell.clone())).map_err(xerr)?;
+        let amount = money(cell.clone().set_background_color(hit));
+        if e > 0 {
+            ws.write_number_with_format(r, 3, e as f64, &amount).map_err(xerr)?;
+            ws.write_blank(r, 4, &cell).map_err(xerr)?;
+        } else {
+            ws.write_blank(r, 3, &cell).map_err(xerr)?;
+            ws.write_number_with_format(r, 4, -e as f64, &amount).map_err(xerr)?;
+        }
+        bal += e;
+        ws.write_number_with_format(r, 5, bal as f64, &money(cell.set_font_color(blue))).map_err(xerr)?;
+    }
+    ws.autofilter(0, 0, rows.len() as u32 + 1, 5).map_err(xerr)?;
+    wb.save(path).map_err(xerr)?;
+    Ok(rows.len())
 }

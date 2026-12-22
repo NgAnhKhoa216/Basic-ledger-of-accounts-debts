@@ -97,6 +97,18 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     "Đã làm hồ sơ"; lưu `danhmuc = ""`, `hoso = false`. Chi Quỹ cơ sở không cần hồ sơ, không nhắc, không tô vàng
     (`calc::needs_hoso`: chỉ chi Quỹ nóng, hoặc dòng cũ đang chờ/đã giải chi). Dòng cũ có danh mục/chờ giải chi vẫn giữ và sửa được như cũ.
 
+14. **Quỹ tự tạo, báo cáo theo quỹ, xuất Excel** (người dùng chốt 2026-12-22):
+    - Màn hình chọn quỹ có thẻ "+ Thêm quỹ": nhập tên, cách ghi sổ (hằng ngày như Quỹ cơ sở, hoặc theo tuần có giải chi
+      như Quỹ nóng), ngày bắt đầu và số dư đầu. Quỹ lưu ở bảng `funds` (schema v2; bảng giao dịch/số dư đầu/kiểm quỹ được
+      dựng lại bỏ ràng buộc cố định `qcs`/`q5`, có bản chép `so-quy.before-v2.db` trước khi nâng cấp). Trong Rust `Fund` là
+      chỉ số vào danh sách quỹ nạp từ DB; `Fund::Qcs`, `Fund::Q5` giữ nguyên. Kiểu "theo tuần" = `Fund::weekly()`.
+    - Sao lưu JSON có thêm `quy` (danh sách quỹ); khôi phục thêm quỹ còn thiếu, báo lỗi nếu cùng mã khác tên.
+      File Excel nhập lại chỉ nhận tên quỹ đã có trên máy.
+    - Báo cáo tháng và "Xuất Excel" chỉ của quỹ đang làm việc. File Excel theo mẫu sổ giấy của người dùng: NGÀY CHỨNG TỪ,
+      NỘI DUNG, TỒN ĐẦU, THU, CHI, TỒN CUỐI, mỗi khoản một dòng; tiền vào màu cam chữ đỏ, chi và THU giải chi màu xanh lá.
+      Nút ở đầu trang xuất toàn bộ từ ngày bắt đầu, nút trong "Báo cáo theo tháng" xuất một tháng. Bỏ xuất CSV.
+    - Ghi chú "mượn giữa hai quỹ" vẫn chỉ tính Quỹ cơ sở ↔ Quỹ nóng. Chưa có đổi tên hoặc xóa quỹ.
+
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.
 - "Mượn giữa hai quỹ" tính mọi lần chuyển, kể cả trước ngày bắt đầu.

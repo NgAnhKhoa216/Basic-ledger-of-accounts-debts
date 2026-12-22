@@ -126,7 +126,7 @@ pub fn build_tx(input: &TxInput, prev: Option<&Tx>, today: &str, now_ms: i64, id
         // Only Quỹ nóng chi waits for giải chi. A Quỹ cơ sở chi marked "chờ" before this rule (HTML data)
         // keeps the mark while it is edited, so nothing already waiting disappears.
         let legacy_cho = input.cho && prev.is_some_and(|p| p.cho);
-        t.cho = is_chi && (fund == Fund::Q5 || legacy_cho);
+        t.cho = is_chi && (fund.weekly() || legacy_cho);
     }
     if let Some(p) = prev {
         if !p.da_ve.is_empty() {
@@ -158,10 +158,10 @@ pub fn save_tx(conn: &mut Connection, input: &TxInput, today: &str, now_ms: i64)
 }
 
 pub fn save_config(conn: &mut Connection, cfg: &Config) -> Result<()> {
-    for f in Fund::ALL {
+    for f in db::load_funds(conn)? {
         match cfg.get(f) {
             Some(c) if valid_date(&c.ngay) => {}
-            _ => return Err("Nhập đủ ngày và số dư đầu cho cả hai quỹ.".into()),
+            _ => return Err("Nhập đủ ngày và số dư đầu cho mọi quỹ.".into()),
         }
     }
     let tx = db::begin(conn)?;
@@ -216,4 +216,27 @@ pub fn save_count(
     };
     db::put_count(conn, &c)?;
     Ok(c)
+}
+
+/// Add a fund from the start screen, with its start date and opening balance, in one transaction.
+pub fn add_fund(conn: &mut Connection, name: &str, weekly: bool, start: &FundCfg, now_ms: i64) -> Result<FundInfo> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Nhập tên quỹ.".into());
+    }
+    too_long(name, 60, "Tên quỹ")?;
+    if !valid_date(&start.ngay) {
+        return Err("Chọn ngày bắt đầu theo dõi.".into());
+    }
+    let info = FundInfo { code: format!("f{}", new_id(now_ms)), name: name.to_string(), weekly };
+    let tx = db::begin(conn)?;
+    db::put_fund(&tx, &info)?;
+    tx.execute(
+        "INSERT INTO fund_config (fund, start_date, opening) VALUES (?1, ?2, ?3)",
+        rusqlite::params![info.code, start.ngay, start.so],
+    )
+    .map_err(|e| format!("Lỗi cơ sở dữ liệu: {e}"))?;
+    db::commit(tx)?;
+    Fund::register(&info);
+    Ok(info)
 }

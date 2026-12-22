@@ -11,20 +11,7 @@
   <div class="chooser-box">
     <h1>Chọn quỹ làm việc</h1>
     <p class="muted">Mỗi quỹ là một dòng tiền riêng. Chọn quỹ để vào sổ của quỹ đó.</p>
-    <div class="chooser-grid">
-      <button class="pick lane-qcs" type="button" data-pick="qcs">
-        <span class="pick-badge" id="pickBadge-qcs" hidden></span>
-        <span class="pick-name">Quỹ cơ sở</span>
-        <span class="pick-note">Thu chi hằng ngày, không cần giải chi</span>
-        <span class="pick-bal num" id="pickBal-qcs"></span>
-      </button>
-      <button class="pick lane-q5" type="button" data-pick="q5">
-        <span class="pick-badge" id="pickBadge-q5" hidden></span>
-        <span class="pick-name">Quỹ nóng</span>
-        <span class="pick-note">Thu chi theo tuần, chi trước rồi chờ giải chi</span>
-        <span class="pick-bal num" id="pickBal-q5"></span>
-      </button>
-    </div>
+    <div class="chooser-grid" id="pickGrid"></div>
     <p class="small muted" id="pickHint">Số trên góc thẻ là số khoản cần theo dõi của quỹ đó.</p>
   </div>
 </main>
@@ -37,14 +24,14 @@
   <nav class="nav" role="tablist" aria-label="Chức năng">
     <button class="tab" role="tab" data-tab="tongquan" aria-selected="true">Tổng quan</button>
     <div class="lane lane-qcs">
-      <div class="lane-name">Quỹ cơ sở</div>
+      <div class="lane-name" id="laneName-qcs">Quỹ cơ sở</div>
       <div class="lane-note">Thu chi hằng ngày</div>
-      <button class="tab" role="tab" data-tab="so" data-fund="qcs" aria-selected="false">Sổ thu chi</button>
+      <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ thu chi</button>
     </div>
     <div class="lane lane-q5">
-      <div class="lane-name">Quỹ nóng</div>
+      <div class="lane-name" id="laneName-q5">Quỹ nóng</div>
       <div class="lane-note">Thu chi theo tuần</div>
-      <button class="tab" role="tab" data-tab="so" data-fund="q5" aria-selected="false">Sổ theo tuần</button>
+      <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ theo tuần</button>
       <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
       <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Hồ sơ theo tuần</button>
       <button class="tab" role="tab" data-tab="muangoai" aria-selected="false">Mua ngoài</button>
@@ -63,7 +50,7 @@
     <div class="row">
       <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Đang mở dữ liệu…</span></span>
       <button class="btn" id="btnSwitch" type="button">Đổi quỹ</button>
-      <button class="btn" id="btnExport" type="button">Xuất CSV</button>
+      <button class="btn" id="btnExport" type="button" title="Sổ của quỹ đang làm việc, từ ngày bắt đầu theo dõi">Xuất Excel</button>
       <button class="btn primary" id="btnNew" type="button">+ Ghi giao dịch</button>
     </div>
   </header>
@@ -75,7 +62,7 @@
   <section class="panel" id="p-tongquan" role="tabpanel">
     <div class="grid2" id="fundCards"></div>
     <div class="row" style="margin-top:14px">
-      <button class="btn" type="button" id="btnTransfer">Chuyển / mượn giữa hai quỹ</button>
+      <button class="btn" type="button" id="btnTransfer">Chuyển / mượn giữa các quỹ</button>
     </div>
     <div id="remindCard" class="card" hidden style="margin-top:14px"></div>
     <div class="card" style="margin-top:14px">
@@ -89,10 +76,6 @@
     <div class="card">
       <div class="row spread" style="margin-bottom:10px">
         <div class="label" id="ledgerTitle" style="font-size:16px;font-weight:700"></div>
-        <div class="seg" id="ledgerFundSeg" role="group" aria-label="Chọn sổ" hidden>
-          <button type="button" data-f="qcs" aria-pressed="true">Quỹ cơ sở</button>
-          <button type="button" data-f="q5" aria-pressed="false">Quỹ nóng (theo tuần)</button>
-        </div>
       </div>
       <div class="toolbar">
         <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="ledgerMonth"></label>
@@ -123,7 +106,7 @@
         <tbody id="choBody"></tbody>
       </table>
     </div>
-    <p class="small muted" style="margin-top:10px">Mỗi tuần tách 2 khoản giải chi: Mua ngoài riêng, các khoản còn lại (Quỹ nóng) riêng. Khi tiền về, tick “Giải chi” ở dòng của khoản đó. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, với ngày là hôm nay. Muốn sửa ngày, mở dòng THU trong Sổ quỹ.</p>
+    <p class="small muted" style="margin-top:10px">Mỗi tuần tách 2 khoản giải chi: Mua ngoài riêng, các khoản còn lại của quỹ riêng. Khi tiền về, tick “Giải chi” ở dòng của khoản đó. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, với ngày là hôm nay. Muốn sửa ngày, mở dòng THU trong Sổ quỹ.</p>
   </section>
 
   <!-- WEEKLY (Quỹ nóng) -->
@@ -144,7 +127,7 @@
         <p class="small muted" style="margin:6px 0 12px">Dữ liệu được lưu trong máy này (SQLite). Sao lưu ra file JSON hoặc Excel để giữ thêm một bản, rồi khôi phục từ file đó (kể cả file JSON của bản HTML cũ). File Excel có thể sửa hoặc thêm dòng trong Excel rồi nhập lại: dòng để trống cột “Mã” là giao dịch mới. Khôi phục chỉ thêm và ghi đè theo mã giao dịch, không xóa dòng nào.</p>
         <div class="row">
           <button class="btn primary" type="button" id="btnBackup">Sao lưu toàn bộ (JSON)</button>
-          <button class="btn" type="button" id="btnXlsx">Xuất Excel</button>
+          <button class="btn" type="button" id="btnXlsx">Sao lưu Excel</button>
           <button class="btn" type="button" id="btnRestore">Khôi phục / nhập file (JSON, Excel)</button>
         </div>
         <div class="small muted" id="dataMsg" style="margin-top:10px;white-space:pre-line"></div>
@@ -152,10 +135,10 @@
       </div>
       <div class="card">
         <div class="label">Báo cáo theo tháng</div>
-        <p class="small muted" style="margin:6px 0 12px">Xem số dư từng ngày trong tháng của Quỹ cơ sở và Quỹ nóng, và xuất ra CSV.</p>
+        <p class="small muted" style="margin:6px 0 12px" id="repNote">Số dư từng ngày trong tháng của quỹ đang làm việc. “Xuất Excel” ghi từng khoản thu chi với tồn đầu, tồn cuối.</p>
         <div class="row" style="align-items:flex-end">
           <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="repMonth"></label>
-          <button class="btn primary" type="button" id="btnRepCsv">Xuất CSV</button>
+          <button class="btn primary" type="button" id="btnRepXlsx">Xuất Excel</button>
         </div>
         <div class="small" id="repSummary" style="margin-top:12px"></div>
       </div>
@@ -164,8 +147,7 @@
       <table style="min-width:720px">
         <thead><tr>
           <th>Ngày</th>
-          <th class="r">QCS thu</th><th class="r">QCS chi</th><th class="r">QCS cuối ngày</th>
-          <th class="r">Nóng thu</th><th class="r">Nóng chi</th><th class="r">Nóng cuối ngày</th>
+          <th class="r">Đầu ngày</th><th class="r">Thu</th><th class="r">Chi</th><th class="r">Cuối ngày</th>
         </tr></thead>
         <tbody id="repBody"></tbody>
       </table>
@@ -201,7 +183,7 @@
       <div class="card">
         <div class="form-grid">
           <div class="field"><span>Quỹ cần kiểm</span>
-            <select id="cFund"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+            <select id="cFund"></select>
           </div>
           <label class="field"><span>Ngày kiểm</span><input type="date" id="cDate"></label>
         </div>
@@ -259,13 +241,13 @@
       <label class="field"><span>Đơn giá (đ)</span><input type="number" id="eAmount" inputmode="numeric" min="0" step="1000" placeholder="0"></label>
       <div class="field"><span>Thành tiền</span><div class="num" id="eTotal" style="min-height:40px;display:flex;align-items:center;font-weight:700">0 đ</div></div>
       <div class="field" id="eFundWrap"><span>Quỹ</span>
-        <select id="eFund"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+        <select id="eFund"></select>
       </div>
       <div class="field" id="eFromWrap" hidden><span>Từ quỹ</span>
-        <select id="eFrom"><option value="qcs">Quỹ cơ sở</option><option value="q5">Quỹ nóng</option></select>
+        <select id="eFrom"></select>
       </div>
       <div class="field" id="eToWrap" hidden><span>Đến quỹ</span>
-        <select id="eTo"><option value="q5">Quỹ nóng</option><option value="qcs">Quỹ cơ sở</option></select>
+        <select id="eTo"></select>
       </div>
       <div class="field" id="eCatWrap"><span>Danh mục</span><select id="eCat" aria-label="Danh mục"></select><input type="text" id="eCatNew" maxlength="60" placeholder="Tên danh mục mới" aria-label="Tên danh mục mới" hidden style="margin-top:6px"></div>
       <label class="field" style="grid-column: 1 / -1"><span>Nội dung</span><input type="text" id="eContent" maxlength="200" placeholder="Ví dụ: Mua đồ cúng đầu năm"></label>
