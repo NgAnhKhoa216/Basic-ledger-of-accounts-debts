@@ -32,6 +32,7 @@ pub fn export_json(conn: &Connection, now_iso: &str) -> Result<String> {
         "quy": db::list_funds(conn)?,
         "cauhinhQuy": cfg_val,
         "danhmuc": db::get_categories(conn)?,
+        "mucGiaiChi": db::get_muc(conn)?,
         "giaodich": txs.iter().map(|t| json!({ "id": t.id, "data": tx_data(t) })).collect::<Vec<_>>(),
         "kiemquy": counts.iter().map(|c| {
             let mut d = serde_json::to_value(c).unwrap();
@@ -50,6 +51,8 @@ pub struct Parsed {
     pub funds: Vec<FundInfo>,
     pub cfg: Option<Config>,
     pub categories: Option<Vec<String>>,
+    /// Mục giải chi, in JSON backups from this app.
+    pub muc: Option<Vec<String>>,
     pub txs: Vec<Tx>,
     pub counts: Vec<CashCount>,
 }
@@ -299,6 +302,15 @@ pub fn parse_value(d: &Value) -> Result<Parsed> {
             p.categories = Some(clean);
         }
     }
+    if let Some(Value::Array(list)) = d.get("mucGiaiChi") {
+        let mut clean: Vec<String> = vec![];
+        for n in list.iter().filter_map(Value::as_str).map(str::trim).filter(|n| !n.is_empty()) {
+            if !clean.iter().any(|c| c.to_lowercase() == n.to_lowercase()) && n.chars().count() <= 60 {
+                clean.push(n.to_string());
+            }
+        }
+        p.muc = Some(clean);
+    }
     let mut seen = std::collections::HashSet::new();
     for (i, r) in gd.iter().enumerate() {
         // The HTML restore skipped entries without id or data; do the same.
@@ -384,6 +396,9 @@ pub fn apply(conn: &mut Connection, p: &Parsed) -> Result<usize> {
     }
     if let Some(list) = &p.categories {
         db::put_categories(&tx, list)?;
+    }
+    if let Some(list) = &p.muc {
+        db::put_muc(&tx, list)?;
     }
     for t in &p.txs {
         db::put_tx(&tx, t)?;

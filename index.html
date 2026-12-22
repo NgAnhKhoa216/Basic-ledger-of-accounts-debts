@@ -34,7 +34,10 @@
       <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ theo tuần</button>
       <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
       <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Hồ sơ theo tuần</button>
-      <button class="tab" role="tab" data-tab="muangoai" aria-selected="false">Mua ngoài</button>
+      <div class="tree">
+        <button class="tree-head" type="button" id="mucToggle" aria-expanded="true" aria-controls="mucList">Quản lý mục <span aria-hidden="true">▾</span></button>
+        <div class="tree-body" id="mucList"></div>
+      </div>
     </div>
     <div class="lane">
       <div class="lane-name">Chung</div>
@@ -106,7 +109,7 @@
         <tbody id="choBody"></tbody>
       </table>
     </div>
-    <p class="small muted" style="margin-top:10px">Mỗi tuần tách 2 khoản giải chi: Mua ngoài riêng, các khoản còn lại của quỹ riêng. Khi tiền về, tick “Giải chi” ở dòng của khoản đó. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, với ngày là hôm nay. Muốn sửa ngày, mở dòng THU trong Sổ quỹ.</p>
+    <p class="small muted" style="margin-top:10px">Mỗi tuần mỗi mục (Mua ngoài, các mục tự thêm, phần còn lại của quỹ) là một khoản giải chi riêng. Khi tiền về, tick “Giải chi” ở dòng của khoản đó. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, với ngày là hôm nay. Muốn sửa ngày, mở dòng THU trong Sổ quỹ.</p>
   </section>
 
   <!-- WEEKLY (Quỹ nóng) -->
@@ -154,27 +157,23 @@
     </div>
   </section>
 
-  <!-- MUA NGOÀI (Quỹ nóng) -->
-  <section class="panel" id="p-muangoai" role="tabpanel" hidden>
+  <!-- QUẢN LÝ MỤC (quỹ theo tuần): một mục giải chi, lọc theo trạng thái -->
+  <section class="panel" id="p-muc" role="tabpanel" hidden>
     <div class="card">
-      <div class="toolbar">
-        <label class="field" style="flex:1 1 260px"><span>Tuần</span><select id="maWeek"></select></label>
-        <div class="row" style="align-items:flex-end">
-          <button class="btn primary" type="button" id="btnMaCopy">Copy hình</button>
-          <button class="btn" type="button" id="btnMaSave">Lưu hình PNG</button>
-        </div>
+      <div class="row spread">
+        <h2 id="mucTitle" style="font-size:16px"></h2>
+        <button class="btn ghost small" type="button" id="btnMucDel">Bỏ mục này</button>
       </div>
-      <div class="small muted" style="margin-top:10px" id="maNote"></div>
+      <div class="chips" id="mucChips" role="group" aria-label="Lọc theo trạng thái"></div>
+      <div class="small muted" style="margin-top:10px" id="mucSummary"></div>
     </div>
-    <div class="table-wrap" style="margin-top:12px">
-      <div style="padding:16px;min-width:620px">
-        <div class="label" id="maTitle" style="margin-bottom:10px"></div>
-        <table style="min-width:600px">
-          <thead><tr><th>Ngày</th><th>Tên hàng hóa</th><th class="r">Số lượng</th><th>Đơn vị tính</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr></thead>
-          <tbody id="maBody"></tbody>
-        </table>
-      </div>
+    <div class="table-wrap">
+      <table style="min-width:620px">
+        <thead><tr><th>Ngày chi</th><th>Nội dung</th><th class="r">Số tiền</th><th>Người GD</th><th>Giải chi</th></tr></thead>
+        <tbody id="mucBody"></tbody>
+      </table>
     </div>
+    <p class="small muted" style="margin-top:10px">Khoản chi có danh mục bắt đầu bằng tên mục thì vào mục đó, các khoản còn lại vào mục mang tên quỹ. Mỗi tuần mỗi mục giải chi một lần: tick “Giải chi” ở dòng tuần.</p>
   </section>
 
   <!-- COUNT -->

@@ -128,6 +128,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE cash_counts_v2 RENAME TO cash_counts;
     CREATE INDEX idx_counts_date ON cash_counts(date);
     "#,
+    // v3: mục giải chi of the weekly funds. A chi whose category starts with a mục's name is paid back
+    // in that mục's own group; every other chi goes to the fund's own group ("Quỹ nóng").
+    r#"
+    CREATE TABLE muc (
+        position    INTEGER PRIMARY KEY,
+        name        TEXT NOT NULL UNIQUE
+    );
+    INSERT INTO muc (position, name) VALUES (0, 'Mua ngoài');
+    "#,
 ];
 
 pub fn latest_version() -> i64 {
@@ -482,6 +491,40 @@ pub fn save_categories(conn: &mut Connection, list: &[String]) -> Result<Vec<Str
     put_categories(&tx, &list)?;
     tx.commit().map_err(err)?;
     Ok(list)
+}
+
+// ---------- mục giải chi ----------
+
+pub fn get_muc(conn: &Connection) -> Result<Vec<String>> {
+    let mut st = conn.prepare("SELECT name FROM muc ORDER BY position").map_err(err)?;
+    let list = st.query_map([], |r| r.get::<_, String>(0)).map_err(err)?.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+    Ok(list)
+}
+
+/// Replace the mục list. Names are trimmed, unique (ignoring case) and at most 60 characters; the list may be empty.
+pub fn save_muc(conn: &mut Connection, list: &[String]) -> Result<Vec<String>> {
+    let list: Vec<String> = list.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    for (i, a) in list.iter().enumerate() {
+        if list[..i].iter().any(|b| b.to_lowercase() == a.to_lowercase()) {
+            return Err(format!("Mục “{a}” bị trùng."));
+        }
+        if a.chars().count() > 60 {
+            return Err(format!("Tên mục quá dài: “{a}”."));
+        }
+    }
+    let tx = conn.transaction().map_err(err)?;
+    put_muc(&tx, &list)?;
+    tx.commit().map_err(err)?;
+    Ok(list)
+}
+
+/// Write an already checked mục list. Part of a caller's transaction.
+pub fn put_muc(conn: &Connection, list: &[String]) -> Result<()> {
+    conn.execute("DELETE FROM muc", []).map_err(err)?;
+    for (i, name) in list.iter().enumerate() {
+        conn.execute("INSERT INTO muc (position, name) VALUES (?1, ?2)", params![i as i64, name]).map_err(err)?;
+    }
+    Ok(())
 }
 
 pub fn clean_categories(list: &[String]) -> Result<Vec<String>> {

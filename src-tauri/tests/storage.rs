@@ -272,6 +272,7 @@ fn backup_round_trip_restores_identical_data() {
     let t = service::save_tx(&mut src, &i, "2026-12-10", 5).unwrap();
     db::refund(&mut src, &t.id, "2026-12-12", "R", 6).unwrap();
     db::save_categories(&mut src, &["A".into(), "B".into()]).unwrap();
+    db::save_muc(&mut src, &["Mua ngoài".into(), "Đồ cúng".into()]).unwrap();
     let mut qty = BTreeMap::new();
     qty.insert("200".to_string(), 3);
     service::save_count(&mut src, Fund::Q5, "2026-12-01", &qty, "lệch", 7).unwrap();
@@ -284,6 +285,7 @@ fn backup_round_trip_restores_identical_data() {
     assert_eq!(db::all_tx(&dst).unwrap(), db::all_tx(&src).unwrap());
     assert_eq!(db::get_config(&dst).unwrap(), db::get_config(&src).unwrap());
     assert_eq!(db::get_categories(&dst).unwrap(), vec!["A", "B"]);
+    assert_eq!(db::get_muc(&dst).unwrap(), vec!["Mua ngoài", "Đồ cúng"]);
     assert_eq!(db::all_counts(&dst).unwrap(), db::all_counts(&src).unwrap());
 }
 
@@ -421,7 +423,7 @@ fn giai_chi_groups_split_mua_ngoai_and_pay_back_with_one_thu() {
     day("2026-12-16", "Ship / vận chuyển", 50_000, 3);
     day("2026-12-09", "Mua ngoài / hàng hóa", 10_000, 4);
     let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
-    let groups = calc::refund_groups(&db::all_tx(&c).unwrap(), today);
+    let groups = calc::refund_groups(&db::all_tx(&c).unwrap(), &db::get_muc(&c).unwrap(), today);
     let labels: Vec<(&str, i64)> = groups.iter().map(|g| (g.label.as_str(), g.total)).collect();
     assert_eq!(
         labels,
@@ -439,7 +441,7 @@ fn giai_chi_groups_split_mua_ngoai_and_pay_back_with_one_thu() {
     }
     let after = calc::fund_balance(&txs, &db::get_config(&c).unwrap(), Fund::Q5);
     assert_eq!(after.unwrap() - before.unwrap(), 50_000);
-    assert_eq!(calc::refund_groups(&txs, today).len(), 2);
+    assert_eq!(calc::refund_groups(&txs, &db::get_muc(&c).unwrap(), today).len(), 2);
     // Paying the same group again writes nothing.
     assert!(db::refund_many(&mut c, &g.ids, "x", "x", "2026-12-20", "G2", 10).is_err());
     assert!(db::get_tx(&c, "G2").unwrap().is_none());
@@ -468,7 +470,7 @@ fn added_weekly_fund_works_like_quy_nong_and_survives_a_backup() {
     assert_eq!(calc::fund_balance(&txs, &cfg, f), Some(1_650_000));
     assert_eq!(calc::build_weeks(&txs, &cfg, f).len(), 1);
     assert!(calc::build_weeks(&txs, &cfg, Fund::Q5).is_empty());
-    let labels: Vec<String> = calc::refund_groups(&txs, chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap())
+    let labels: Vec<String> = calc::refund_groups(&txs, &db::get_muc(&c).unwrap(), chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap())
         .into_iter()
         .map(|g| g.label)
         .collect();
@@ -487,4 +489,25 @@ fn added_weekly_fund_works_like_quy_nong_and_survives_a_backup() {
     assert_eq!(db::list_funds(&other).unwrap().len(), 3);
     let (t2, c2) = (db::all_tx(&other).unwrap(), db::get_config(&other).unwrap());
     assert_eq!(calc::fund_balance(&t2, &c2, f), Some(1_650_000));
+}
+
+#[test]
+fn an_added_muc_gets_its_own_giai_chi_group() {
+    let mut c = setup();
+    assert_eq!(db::get_muc(&c).unwrap(), vec!["Mua ngoài".to_string()]);
+    assert!(db::save_muc(&mut c, &["Mua ngoài".into(), " mua NGOÀI ".into()]).is_err());
+    let muc = db::save_muc(&mut c, &["Mua ngoài".into(), "  Đồ cúng ".into(), "".into()]).unwrap();
+    assert_eq!(muc, vec!["Mua ngoài".to_string(), "Đồ cúng".to_string()]);
+    for (i, cat) in ["Mua ngoài / hàng hóa", "Đồ cúng", "Ship / vận chuyển"].iter().enumerate() {
+        let mut x = input(TxType::Chi, Some(Fund::Q5), 1, 1_000 * (i as i64 + 1));
+        x.danhmuc = cat.to_string();
+        service::save_tx(&mut c, &x, "2026-12-10", i as i64).unwrap();
+    }
+    let txs = db::all_tx(&c).unwrap();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 12).unwrap();
+    let g: Vec<(String, i64)> = calc::refund_groups(&txs, &muc, today).into_iter().map(|g| (g.name, g.total)).collect();
+    assert_eq!(g, vec![("Mua ngoài".into(), 1_000), ("Đồ cúng".into(), 2_000), ("Quỹ nóng".into(), 3_000)]);
+    let rows = calc::muc_rows(&txs, Fund::Q5, "Đồ cúng", &muc, today);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].t.amount, 2_000);
 }

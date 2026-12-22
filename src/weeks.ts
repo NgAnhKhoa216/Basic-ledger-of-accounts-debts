@@ -1,7 +1,9 @@
-// Quỹ nóng screens: Chờ giải chi, Sổ quỹ nóng theo tuần, Mua ngoài (with PNG copy/save).
+// Weekly-fund screens: Chờ giải chi, Hồ sơ theo tuần, Quản lý mục, and the Mua ngoài table (with PNG copy/save).
 import { save } from "@tauri-apps/plugin-dialog";
-import { api, type MuaNgoaiWeek, type RefundGroup, type Week, type WeekItem } from "./api";
+import { api, type RefundGroup, type Tx, type Week, type WeekItem } from "./api";
 import { confirmDialog } from "./data";
+import { fillCategories } from "./entry";
+import { resetCatDraft } from "./settings";
 import { app } from "./state";
 import { $, dmy, errText, esc, FUNDS, isWeekly, MA_CS, money, nd, remember, stepper, toast } from "./util";
 
@@ -15,17 +17,24 @@ export async function renderCho(): Promise<void> {
   $("choSummary").textContent = groups.length
     ? groups.length + " khoản giải chi (" + count + " dòng chi) · tổng " + money(total) + " đang chờ"
     : "Không có khoản nào đang chờ giải chi.";
-  $("choBody").innerHTML = groups.length ? groups.map((g, gi) =>
-    '<tr class="weekrow"><td colspan="3"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
+  $("choBody").innerHTML = groups.length ? groupRows(groups, true)
+    : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của quỹ này sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
+  shownGroups = groups;
+}
+
+/** Rows of giải chi groups, each with its "Giải chi" tick. withFund adds the Quỹ column (Chờ giải chi screen). */
+function groupRows(groups: RefundGroup[], withFund: boolean): string {
+  return groups.map((g, gi) =>
+    '<tr class="weekrow"><td colspan="' + (withFund ? 3 : 2) + '"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
     (g.fund && g.fund !== app.mode ? " · " + esc(FUNDS[g.fund]) : "") + "</span></td>" +
     '<td class="r"><b>' + money(g.total) + "</b></td><td></td>" +
     '<td><label class="check"><input type="checkbox" class="cho-tick" data-group="' + gi + '"> Giải chi</label></td></tr>' +
     g.rows.map(({ t, steps }) =>
-      '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + '</td><td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td><td>" + nd(t) +
+      '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + "</td>" +
+      (withFund ? '<td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td>" : "") + "<td>" + nd(t) +
       (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
       '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td></td></tr>").join("")
-  ).join("") : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của quỹ này sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
-  shownGroups = groups;
+  ).join("");
 }
 
 let shownGroups: RefundGroup[] = [];
@@ -176,39 +185,135 @@ async function onTuanChange(e: Event): Promise<void> {
   await app.refresh();
 }
 
-// ---------- mua ngoài ----------
+// ---------- quản lý mục ----------
 
-let maWeekKey = "";
-let maCurrent: { title: string; note: string; total: number; rows: (string | number)[][] } | null = null;
+type MucFilter = "all" | "hoso" | "cho" | "done";
+let mucFilter: MucFilter = "all";
+const MUC_CHIPS: [MucFilter, string][] = [["all", "Tất cả"], ["hoso", "Chưa làm hồ sơ"], ["cho", "Chờ giải chi"], ["done", "Đã giải chi"]];
 
-export async function renderMuaNgoai(): Promise<void> {
-  const weeks: MuaNgoaiWeek[] = await api.muaNgoai(app.mode!);
-  if (!weeks.length) {
-    $("maWeek").innerHTML = "";
-    $("maNote").textContent = "Chưa có khoản mua ngoài nào của " + FUNDS[app.mode!] + ".";
-    $("maTitle").textContent = "";
-    $("maBody").innerHTML = "";
-    maCurrent = null;
-    return;
-  }
-  if (!weeks.some((w) => w.key === maWeekKey)) maWeekKey = weeks[0].key;
-  $("maWeek").innerHTML = weeks.map((w) =>
-    '<option value="' + esc(w.key) + '"' + (w.key === maWeekKey ? " selected" : "") + ">" + esc(w.range) + "</option>").join("");
-  const w = weeks.find((x) => x.key === maWeekKey)!;
-  const unit = (t: { dongia: number | null; amount: number }) => (t.dongia != null ? t.dongia : t.amount);
-  const title = "CHI TIẾT CÁC KHOẢN MUA NGOÀI (HÀNG HÓA) · " + MA_CS + " · " + w.range;
-  const note = w.items.length + " khoản · tổng " + money(w.total) + " · đã làm hồ sơ " + w.hosoDone + "/" + w.items.length;
-  $("maTitle").textContent = title;
-  $("maNote").textContent = note;
-  maCurrent = {
-    title, note, total: w.total,
-    rows: w.items.map((t) => [dmy(t.date), t.noidung, t.qty || 1, t.dvt, money(unit(t)), money(t.amount)]),
+/** Mục of the open fund: the stored ones, then the fund's own (everything else). */
+const mucNames = () => [...app.muc, FUNDS[app.mode!]];
+
+/** Sidebar tree under the weekly fund, with the number of chi still waiting in each mục. */
+export async function renderMucTree(): Promise<void> {
+  const groups = (await api.refunds()).filter((g) => g.fund === app.mode);
+  $("mucList").innerHTML = mucNames().map((name, i) => {
+    const n = groups.filter((g) => g.name === name).reduce((s, g) => s + g.rows.length, 0);
+    return '<button class="tab tree-item tc' + (i % 6) + '" role="tab" type="button" data-tab="muc" data-muc="' + esc(name) + '">' +
+      '<span class="tree-dot" aria-hidden="true"></span><span class="tree-name">' + esc(name) + "</span>" +
+      (n ? '<span class="tree-count" title="Khoản chờ giải chi">' + n + "</span>" : "") + "</button>";
+  }).join("") + '<button class="tab tree-item tree-add" type="button" data-muc-add="1">+ Thêm mục</button>';
+}
+
+export async function renderMuc(): Promise<void> {
+  const name = app.mucName;
+  const own = name === FUNDS[app.mode!];
+  $("mucTitle").textContent = name;
+  $("btnMucDel").hidden = own;
+  const [rows, all] = await Promise.all([api.mucRows(app.mode!, name), api.refunds()]);
+  const groups = all.filter((g) => g.fund === app.mode && g.name === name);
+  const state = (t: Tx): MucFilter => (t.daVe ? "done" : !t.hoso ? "hoso" : "cho");
+  const count: Record<MucFilter, number> = {
+    all: rows.length,
+    hoso: rows.filter((r) => state(r.t) === "hoso").length,
+    cho: rows.filter((r) => !r.t.daVe).length,
+    done: rows.filter((r) => r.t.daVe).length,
   };
-  $("maBody").innerHTML = w.items.map((t) =>
-    '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) + "</td>" +
-    '<td class="r">' + (t.qty || 1) + "</td><td>" + esc(t.dvt) + "</td>" +
-    '<td class="r">' + money(unit(t)) + '</td><td class="r"><b>' + money(t.amount) + "</b></td></tr>").join("") +
-    '<tr><td colspan="5" class="r"><b>Tổng cộng</b></td><td class="r"><b>' + money(w.total) + "</b></td></tr>";
+  $("mucChips").innerHTML = MUC_CHIPS.map(([k, label]) =>
+    '<button class="chip chip-' + k + '" type="button" data-f="' + k + '" aria-pressed="' + (k === mucFilter) + '">' + label + " (" + count[k] + ")</button>").join("");
+  $("mucSummary").textContent = groups.length
+    ? groups.length + " khoản giải chi đang chờ · tổng " + money(groups.reduce((s, g) => s + g.total, 0))
+    : "Không có khoản nào đang chờ giải chi.";
+  const flat = (list: typeof rows, empty: string) => list.length ? list.map(({ t, steps }) =>
+    '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) +
+    (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
+    '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td>" +
+    (t.daVe ? '<span class="tag" style="color:var(--in)">✓ ' + dmy(t.daVe) + "</span>" : "") + "</td></tr>").join("")
+    : '<tr><td colspan="5"><div class="empty"><strong>Không có khoản nào</strong>' + empty + "</div></td></tr>";
+  const done = rows.filter((r) => r.t.daVe);
+  let html = "";
+  if (mucFilter === "hoso") html = flat(rows.filter((r) => state(r.t) === "hoso"), "Mọi khoản chi của mục này đã làm hồ sơ.");
+  else if (mucFilter === "done") html = flat(done, "Chưa có khoản nào đã giải chi.");
+  else {
+    html = groups.length ? groupRows(groups, false) : flat([], "Không có khoản nào đang chờ giải chi.");
+    if (mucFilter === "all" && done.length) {
+      html += '<tr class="weekrow"><td colspan="5"><b>Đã giải chi</b> <span class="small muted">· ' + done.length + " dòng</span></td></tr>" + flat(done, "");
+    }
+  }
+  $("mucBody").innerHTML = html;
+  shownGroups = groups;
+}
+
+/** Ask for a name and add the mục. A category with that name is added too, so the entry form can pick it. */
+export async function addMuc(): Promise<string | null> {
+  const ok = await confirmDialog("Thêm mục",
+    '<label class="field"><span>Tên mục</span><input type="text" id="nmName" maxlength="60" placeholder="Ví dụ: Đồ cúng"></label>' +
+    '<p class="small muted" style="margin:8px 0 0">Khoản chi có danh mục bắt đầu bằng tên này sẽ được giải chi riêng trong mục.</p>', "Thêm mục");
+  const name = ok ? $<HTMLInputElement>("nmName").value.trim() : "";
+  if (!name) return null;
+  try {
+    app.muc = await api.saveMuc([...app.muc, name]);
+    if (!app.categories.some((c) => c.toLowerCase().startsWith(name.toLowerCase()))) {
+      app.categories = await api.saveCategories([...app.categories, name]);
+      resetCatDraft();
+      fillCategories();
+    }
+    toast("Đã thêm mục " + name);
+    return name;
+  } catch (e) {
+    toast(errText(e));
+    return null;
+  }
+}
+
+/** Remove the open mục. Its chi go back to the fund's own mục; nothing else changes. */
+export async function deleteMuc(): Promise<boolean> {
+  const name = app.mucName;
+  const ok = await confirmDialog("Bỏ mục",
+    "<p style='margin:0'>Bỏ mục <b>" + esc(name) + "</b>? Các khoản chi của mục này sẽ về mục " + esc(FUNDS[app.mode!]) +
+    ". Danh mục và giao dịch không bị xóa.</p>", "Bỏ mục");
+  if (!ok) return false;
+  try {
+    app.muc = await api.saveMuc(app.muc.filter((m) => m !== name));
+    return true;
+  } catch (e) {
+    toast(errText(e));
+    return false;
+  }
+}
+
+// ---------- mua ngoài: bảng chi tiết trong Sổ theo tuần, copy / lưu thành hình ----------
+
+interface MaData { key: string; title: string; note: string; total: number; rows: (string | number)[][] }
+const maByWeek: Record<string, MaData> = {};
+const unit = (t: Tx) => (t.dongia != null ? t.dongia : t.amount);
+
+/** The Mua ngoài table of one week, as shown in "Chi tiết", with Copy hình / Lưu hình PNG. */
+export function maTable(key: string, range: string, items: Tx[]): string {
+  const total = items.reduce((s, t) => s + t.amount, 0);
+  const d: MaData = {
+    key, total,
+    title: "CHI TIẾT CÁC KHOẢN MUA NGOÀI (HÀNG HÓA) · " + MA_CS + " · " + range,
+    note: items.length + " khoản · tổng " + money(total) + " · đã làm hồ sơ " + items.filter((t) => t.hoso).length + "/" + items.length,
+    rows: items.map((t) => [dmy(t.date), t.noidung, t.qty || 1, t.dvt, money(unit(t)), money(t.amount)]),
+  };
+  maByWeek[key] = d;
+  return '<div class="ma-box"><div class="row spread"><div><div class="label">' + esc(d.title) + '</div><div class="small muted">' + esc(d.note) + "</div></div>" +
+    '<div class="row"><button class="btn primary small" type="button" data-ma-copy="' + esc(key) + '">Copy hình</button>' +
+    '<button class="btn small" type="button" data-ma-save="' + esc(key) + '">Lưu hình PNG</button></div></div>' +
+    '<table style="margin-top:8px"><thead><tr><th>Ngày</th><th>Tên hàng hóa</th><th class="r">Số lượng</th><th>Đơn vị tính</th><th class="r">Đơn giá</th><th class="r">Thành tiền</th></tr></thead><tbody>' +
+    items.map((t) => '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) + "</td>" +
+      '<td class="r">' + (t.qty || 1) + "</td><td>" + esc(t.dvt) + '</td><td class="r">' + money(unit(t)) + '</td><td class="r"><b>' + money(t.amount) + "</b></td></tr>").join("") +
+    '<tr><td colspan="5" class="r"><b>Tổng cộng</b></td><td class="r"><b>' + money(total) + "</b></td></tr></tbody></table></div>";
+}
+
+/** Handle Copy hình / Lưu hình PNG inside the weekly book. True if the click was one of them. */
+export function onMaClick(e: Event): boolean {
+  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-ma-copy],[data-ma-save]");
+  if (!b) return false;
+  const d = maByWeek[b.dataset.maCopy || b.dataset.maSave || ""];
+  if (d) void (b.dataset.maCopy ? copyMuaNgoaiImage(d) : saveMuaNgoaiImage(d));
+  return true;
 }
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): string {
@@ -219,8 +324,7 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxW: number): str
 }
 
 /** Draw the table as a PNG from the same data, so it can be copied or saved. Same layout as the HTML. */
-function buildMuaCanvas(): HTMLCanvasElement {
-  const d = maCurrent || { title: "", note: "", rows: [], total: 0 };
+function buildMuaCanvas(d: MaData): HTMLCanvasElement {
   const widths = [96, 280, 84, 104, 120, 130];
   const heads = ["Ngày", "Tên hàng hóa", "Số lượng", "Đơn vị tính", "Đơn giá", "Thành tiền"];
   const rightCols = [2, 4, 5];
@@ -267,13 +371,12 @@ function buildMuaCanvas(): HTMLCanvasElement {
   return cv;
 }
 
-function pngBlob(): Promise<Blob | null> {
-  return new Promise((res) => buildMuaCanvas().toBlob(res, "image/png"));
+function pngBlob(d: MaData): Promise<Blob | null> {
+  return new Promise((res) => buildMuaCanvas(d).toBlob(res, "image/png"));
 }
 
-async function copyMuaNgoaiImage(): Promise<void> {
-  if (!maCurrent) { toast("Chưa có danh sách để copy."); return; }
-  const blob = await pngBlob();
+async function copyMuaNgoaiImage(d: MaData): Promise<void> {
+  const blob = await pngBlob(d);
   if (!blob) { toast("Không tạo được hình."); return; }
   try {
     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
@@ -283,11 +386,10 @@ async function copyMuaNgoaiImage(): Promise<void> {
   }
 }
 
-async function saveMuaNgoaiImage(): Promise<void> {
-  if (!maCurrent) { toast("Chưa có danh sách để lưu."); return; }
-  const path = await save({ defaultPath: "mua-ngoai-" + maWeekKey + ".png", filters: [{ name: "Hình PNG", extensions: ["png"] }] });
+async function saveMuaNgoaiImage(d: MaData): Promise<void> {
+  const path = await save({ defaultPath: "mua-ngoai-" + d.key + ".png", filters: [{ name: "Hình PNG", extensions: ["png"] }] });
   if (!path) return;
-  const blob = await pngBlob();
+  const blob = await pngBlob(d);
   if (!blob) { toast("Không tạo được hình."); return; }
   try {
     await api.savePng(path, Array.from(new Uint8Array(await blob.arrayBuffer())));
@@ -306,11 +408,14 @@ export function wireWeeks(onRowClick: (e: Event) => void): void {
     if (!onTuanClick(e) && !(e.target as HTMLElement).closest("label")) onRowClick(e);
   });
   $("tuanList").addEventListener("change", (e) => void onTuanChange(e));
-  $("maWeek").addEventListener("change", (e) => {
-    maWeekKey = (e.target as HTMLSelectElement).value;
-    void renderMuaNgoai();
+  $("mucBody").addEventListener("change", (e) => void onTick(e));
+  $("mucBody").addEventListener("click", (e) => {
+    if (!(e.target as HTMLElement).closest("label")) onRowClick(e);
   });
-  $("maBody").addEventListener("click", onRowClick);
-  $("btnMaCopy").addEventListener("click", () => void copyMuaNgoaiImage());
-  $("btnMaSave").addEventListener("click", () => void saveMuaNgoaiImage());
+  $("mucChips").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-f]");
+    if (!b) return;
+    mucFilter = b.dataset.f as MucFilter;
+    void renderMuc();
+  });
 }

@@ -109,6 +109,13 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
       Nút ở đầu trang xuất toàn bộ từ ngày bắt đầu, nút trong "Báo cáo theo tháng" xuất một tháng. Bỏ xuất CSV.
     - Ghi chú "mượn giữa hai quỹ" vẫn chỉ tính Quỹ cơ sở ↔ Quỹ nóng. Chưa có đổi tên hoặc xóa quỹ.
 
+15. **Quản lý mục giải chi cho quỹ theo tuần** (người dùng chốt 2026-12-22): bảng `muc` (schema v3, mặc định "Mua ngoài").
+    Khoản chi của quỹ theo tuần có danh mục bắt đầu bằng tên mục thì vào mục đó (`calc::group_name`), còn lại vào mục mang
+    tên quỹ ("Quỹ nóng"). Mỗi tuần mỗi mục là một khoản giải chi. Thanh bên có cây "Quản lý mục" xổ ra; mỗi mục có lọc
+    Tất cả / Chưa làm hồ sơ / Chờ giải chi / Đã giải chi và tick giải chi theo tuần. "+ Thêm mục" thêm cả danh mục cùng tên
+    nếu chưa có. Sao lưu JSON có `mucGiaiChi`. Bỏ tab "Mua ngoài": bảng mua ngoài (copy/lưu hình) nằm trong "Chi tiết"
+    của Sổ theo tuần.
+
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.
 - "Mượn giữa hai quỹ" tính mọi lần chuyển, kể cả trước ngày bắt đầu.

@@ -104,14 +104,24 @@ fn get_weeks(state: State<AppState>, fund: Fund) -> R<WeeksView> {
 
 #[tauri::command]
 fn get_refunds(state: State<AppState>) -> R<Vec<calc::RefundGroup>> {
-    let (txs, _) = load(&*lock(&state)?)?;
-    Ok(calc::refund_groups(&txs, today()))
+    let conn = lock(&state)?;
+    Ok(calc::refund_groups(&db::all_tx(&conn)?, &db::get_muc(&conn)?, today()))
 }
 
 #[tauri::command]
-fn get_mua_ngoai(state: State<AppState>, fund: Fund) -> R<Vec<calc::MuaNgoaiWeek>> {
-    let (txs, cfg) = load(&*lock(&state)?)?;
-    Ok(calc::mua_ngoai_weeks(&txs, &cfg, fund))
+fn get_muc(state: State<AppState>) -> R<Vec<String>> {
+    db::get_muc(&*lock(&state)?)
+}
+
+#[tauri::command]
+fn save_muc(state: State<AppState>, list: Vec<String>) -> R<Vec<String>> {
+    db::save_muc(&mut *lock(&state)?, &list)
+}
+
+#[tauri::command]
+fn get_muc_rows(state: State<AppState>, fund: Fund, name: String) -> R<Vec<calc::RefundRow>> {
+    let conn = lock(&state)?;
+    Ok(calc::muc_rows(&db::all_tx(&conn)?, fund, &name, &db::get_muc(&conn)?, today()))
 }
 
 #[tauri::command]
@@ -159,9 +169,10 @@ fn refund_group(state: State<AppState>, ids: Vec<String>) -> R<Tx> {
     let txs = db::all_tx(&conn)?;
     let items: Vec<&Tx> = ids.iter().filter_map(|id| txs.iter().find(|t| &t.id == id)).collect();
     let first = items.first().ok_or("Không tìm thấy khoản chi này.")?;
-    let name = calc::refund_group_name(first);
-    let name = if items.iter().all(|t| calc::refund_group_name(t) == name) { name } else { first.fund.map(Fund::name).unwrap_or("") };
-    let noidung = format!("Giải chi {}", calc::group_label(name, &items));
+    let muc = db::get_muc(&conn)?;
+    let name = calc::group_name(first, &muc);
+    let name = if items.iter().all(|t| calc::group_name(t, &muc) == name) { name } else { first.fund.map(Fund::name).unwrap_or("").to_string() };
+    let noidung = format!("Giải chi {}", calc::group_label(&name, &items));
     let ghichu = format!("Hoàn {} khoản chi", ids.len());
     let now = now_ms();
     db::refund_many(&mut conn, &ids, &noidung, &ghichu, &today_iso(), &service::new_id(now), now)
@@ -288,7 +299,9 @@ pub fn run() {
             get_ledger,
             get_weeks,
             get_refunds,
-            get_mua_ngoai,
+            get_muc,
+            save_muc,
+            get_muc_rows,
             get_report,
             count_preview,
             list_counts,

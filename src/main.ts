@@ -4,19 +4,19 @@ import "@fontsource/be-vietnam-pro/500.css";
 import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "./styles.css";
-import { api, type Fund, type Tx, type Week, type WeekItem } from "./api";
+import { api, type Fund, type Tx, type Week } from "./api";
 import { renderCount, wireCount } from "./count";
 import { confirmDialog, exportSo, renderReport, wireData } from "./data";
 import { fillCategories, openEntry, setEntryType, wireEntry } from "./entry";
 import { renderSettings, wireSettings } from "./settings";
 import { app } from "./state";
 import {
-  $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
+  $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, groupName, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
   shown, signed, statusTag, stepper, toast,
 } from "./util";
-import { renderCho, renderMuaNgoai, renderTuan, wireWeeks } from "./weeks";
+import { addMuc, deleteMuc, maTable, onMaClick, renderCho, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
 
-const TABS = ["tongquan", "so", "chott", "tuan", "muangoai", "dulieu", "kiem", "caidat"];
+const TABS = ["tongquan", "so", "chott", "tuan", "muc", "dulieu", "kiem", "caidat"];
 
 // ---------- tổng quan ----------
 
@@ -155,12 +155,10 @@ async function renderLedgerWeeks(): Promise<void> {
       '<td class="r ' + (w.thu - w.chi >= 0 ? "in" : "out") + '"><b>' + signed(w.thu - w.chi) + "</b></td>" +
       "<td></td><td>" + note + "</td>" +
       '<td><label class="check"><input type="checkbox" data-ledger-week="' + esc(w.key) + '"' + (open ? " checked" : "") + "> Chi tiết</label></td></tr>");
-    // Each week gives one line per group: Mua ngoài, the rest of Quỹ nóng's spending, and money in.
-    // Same split as giải chi (Rust refund_group_name): chi with a "Mua ngoài…" category.
-    const isMua = (x: WeekItem) => x.e < 0 && x.t.type === "chi" && x.t.danhmuc.startsWith("Mua ngoài");
+    // Each week gives one line per mục (same split as giải chi, Rust calc::group_name), then money in.
+    const outs = w.items.filter((x) => x.e < 0);
     const branches = [
-      { cat: "Mua ngoài", cls: "out", items: w.items.filter(isMua) },
-      { cat: FUNDS[f], cls: "out", items: w.items.filter((x) => x.e < 0 && !isMua(x)) },
+      ...[...app.muc, FUNDS[f]].map((cat) => ({ cat, cls: "out", items: outs.filter((x) => (x.t.type === "chi" ? groupName(x.t, app.muc) : FUNDS[f]) === cat) })),
       { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
     ];
     for (const br of branches) {
@@ -179,6 +177,11 @@ async function renderLedgerWeeks(): Promise<void> {
         '<td class="r ' + br.cls + '"><b>' + signed(br.cls === "in" ? sum : -sum) + "</b></td>" +
         "<td></td><td>" + cnote + "</td><td></td></tr>");
       if (!open) continue;
+      // Mua ngoài opens as its goods table, ready to copy or save as a picture.
+      if (br.cat.toLowerCase().startsWith("mua ngoài")) {
+        rows.push('<tr class="ma-row"><td colspan="8">' + maTable(w.key, range, br.items.map((x) => x.t)) + "</td></tr>");
+        continue;
+      }
       for (const x of br.items) {
         const t = x.t;
         rows.push('<tr data-id="' + esc(remember(t)) + '"' + (x.e < 0 && !t.hoso ? ' class="pending"' : "") + ">" +
@@ -204,7 +207,11 @@ async function renderTab(name: string): Promise<void> {
   if (name === "so") await renderLedger();
   if (name === "chott") await renderCho();
   if (name === "tuan") await renderTuan();
-  if (name === "muangoai") await renderMuaNgoai();
+  if (name === "muc") await renderMuc();
+  if (isWeekly(app.mode)) {
+    await renderMucTree();
+    markTabs();
+  }
   if (name === "dulieu") await renderReport();
   if (name === "kiem") await renderCount();
   if (name === "caidat") renderSettings();
@@ -216,9 +223,9 @@ function markTabs(): void {
   document.querySelectorAll<HTMLElement>(".tab").forEach((b) => {
     const lane = b.closest(".lane-qcs,.lane-q5");
     const visible = !lane || lane.classList.contains(isWeekly(app.mode) ? "lane-q5" : "lane-qcs");
-    const on = visible && b.dataset.tab === app.tab;
+    const on = visible && b.dataset.tab === app.tab && (!b.dataset.muc || b.dataset.muc === app.mucName);
     b.setAttribute("aria-selected", String(on));
-    if (on) title = (lane && app.mode ? FUNDS[app.mode] + " · " : "") + b.textContent;
+    if (on) title = (lane && app.mode ? FUNDS[app.mode] + " · " : "") + (b.dataset.muc || b.textContent);
   });
   $("pageTitle").textContent = title;
 }
@@ -253,6 +260,18 @@ function onRowClick(e: Event): void {
 
 function wire(): void {
   document.querySelectorAll<HTMLElement>(".tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab!)));
+  // "Quản lý mục": the tree is redrawn with the counts, so clicks are handled on the list.
+  $("mucList").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-muc],[data-muc-add]");
+    if (b?.dataset.muc) { app.mucName = b.dataset.muc; setTab("muc"); }
+    else if (b) void addMuc().then((name) => { if (name) { app.mucName = name; setTab("muc"); } });
+  });
+  $("mucToggle").addEventListener("click", () => {
+    const open = $("mucToggle").getAttribute("aria-expanded") !== "true";
+    $("mucToggle").setAttribute("aria-expanded", String(open));
+    $("mucList").hidden = !open;
+  });
+  $("btnMucDel").addEventListener("click", () => void deleteMuc().then((ok) => { if (ok) setTab("so"); }));
   document.querySelectorAll<HTMLElement>("[data-goto]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.goto!)));
   $("btnNew").addEventListener("click", () => openEntry(null, app.mode || "qcs"));
   $("pickGrid").addEventListener("click", (e) => {
@@ -277,6 +296,7 @@ function wire(): void {
   $("ledgerBody").addEventListener("click", (e) => {
     const wk = (e.target as HTMLElement).closest<HTMLInputElement>("[data-ledger-week]");
     if (wk) { ledgerOpen[wk.dataset.ledgerWeek!] = wk.checked; void safe(renderLedger()); return; }
+    if (onMaClick(e)) return;
     onRowClick(e);
   });
   $("recent").addEventListener("click", onRowClick);
@@ -300,6 +320,7 @@ async function start(): Promise<void> {
     app.funds = info.funds;
     setFunds(info.funds);
     fillFundSelects(info.funds);
+    app.muc = await api.muc();
   } catch (e) {
     setStatus(false, "Không mở được dữ liệu: " + errText(e));
     $<HTMLButtonElement>("btnNew").disabled = true;

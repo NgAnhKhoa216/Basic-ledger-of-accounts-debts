@@ -7,6 +7,9 @@ export const app = {
   categories: [] as string[],
   config: {} as Config,
   funds: [] as FundInfo[],
+  /** Mục giải chi of the weekly funds, and the one open on the "Quản lý mục" screen. */
+  muc: [] as string[],
+  mucName: "",
   tab: "tongquan",
   /** The fund picked on the start screen; null while the start screen shows. */
   mode: null as Fund | null,

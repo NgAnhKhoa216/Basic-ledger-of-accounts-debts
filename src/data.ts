@@ -92,11 +92,14 @@ export function confirmDialog(title: string, html: string, yes = "Đồng ý"): 
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") done(false);
+      // Enter in a text box of the dialog (Thêm quỹ, Thêm mục) means "Đồng ý".
+      if (e.key === "Enter" && (e.target as HTMLElement).tagName === "INPUT") done(true);
     };
     $("confirmYes").addEventListener("click", onYes);
     $("confirmNo").addEventListener("click", onNo);
     $("confirmScrim").addEventListener("click", onScrim);
     document.addEventListener("keydown", onKey);
+    $("confirmBody").querySelector<HTMLElement>("input,select")?.focus();
   });
 }
 
@@ -136,6 +139,7 @@ async function restoreData(): Promise<void> {
     app.categories = info.categories;
     app.config = info.config;
     app.funds = info.funds;
+    app.muc = await api.muc();
     setFunds(info.funds);
     fillFundSelects(info.funds);
     resetCatDraft();

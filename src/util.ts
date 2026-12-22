@@ -15,6 +15,14 @@ export function setFunds(list: FundInfo[]): void {
   }
 }
 
+/** Mục of a chi, same rule as Rust calc::group_name: first mục its category starts with, else the fund. */
+export function groupName(t: Tx, muc: string[]): string {
+  const fund = t.fund ? FUNDS[t.fund] : "Khác";
+  if (t.type !== "chi" || !isWeekly(t.fund)) return fund;
+  const cat = t.danhmuc.toLowerCase();
+  return muc.find((m) => cat.startsWith(m.toLowerCase())) ?? fund;
+}
+
 /** Put every fund into the fund pickers (entry form, transfer, kiểm quỹ), keeping each one's choice. */
 export function fillFundSelects(list: FundInfo[]): void {
   const opts = list.map((f) => '<option value="' + esc(f.code) + '">' + esc(f.name) + "</option>").join("");

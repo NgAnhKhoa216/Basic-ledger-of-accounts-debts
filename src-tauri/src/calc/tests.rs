@@ -211,14 +211,22 @@ fn quantity_times_price() {
     let mut legacy = chi("l", "2026-12-09", Fund::Q5, 50_000);
     legacy.danhmuc = "Mua ngoài".into();
     legacy.dongia = None;
-    let w = mua_ngoai_weeks(&[m.clone(), legacy.clone()], &c, Fund::Q5);
-    assert_eq!(w[0].total, 86_000);
+    let _ = c;
+    let muc = vec!["Mua ngoài".to_string()];
+    assert_eq!(group_name(&m, &muc), "Mua ngoài");
+    assert_eq!(group_name(&legacy, &muc), "Mua ngoài");
     assert_eq!(unit_price(&m), 12_000);
     assert_eq!(unit_price(&legacy), 50_000);
     // Quỹ cơ sở purchases are not "mua ngoài".
     let mut q = m.clone();
     q.fund = Some(Fund::Qcs);
     assert!(!is_mua_ngoai(&q));
+    assert_eq!(group_name(&q, &muc), "Quỹ cơ sở");
+    // An added mục takes its own category; anything else stays with the fund.
+    let mut cung = chi("c", "2026-12-09", Fund::Q5, 9);
+    cung.danhmuc = "Đồ cúng".into();
+    assert_eq!(group_name(&cung, &muc), "Quỹ nóng");
+    assert_eq!(group_name(&cung, &["Mua ngoài".into(), "đồ CÚNG".into()]), "đồ CÚNG");
 }
 
 #[test]

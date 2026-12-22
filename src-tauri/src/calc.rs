@@ -416,37 +416,6 @@ pub fn hoso_scope(txs: &[Tx], cfg: &Config, f: Fund, week: &str, cat: Option<&st
         .collect()
 }
 
-// ---------- mua ngoài ----------
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MuaNgoaiWeek {
-    pub key: String,
-    pub range: String,
-    pub items: Vec<Tx>,
-    pub total: i64,
-    pub hoso_done: usize,
-}
-
-pub fn mua_ngoai_weeks(txs: &[Tx], cfg: &Config, f: Fund) -> Vec<MuaNgoaiWeek> {
-    build_weeks(txs, cfg, f)
-        .into_iter()
-        .filter_map(|w| {
-            let items: Vec<Tx> = w.items.iter().filter(|x| is_mua_ngoai(&x.t)).map(|x| x.t.clone()).collect();
-            if items.is_empty() {
-                return None;
-            }
-            Some(MuaNgoaiWeek {
-                total: items.iter().map(|t| t.amount).sum(),
-                hoso_done: items.iter().filter(|t| t.hoso).count(),
-                key: w.key,
-                range: w.range,
-                items,
-            })
-        })
-        .collect()
-}
-
 // ---------- báo cáo tháng ----------
 
 pub fn month_days(month: &str) -> Vec<String> {
@@ -636,13 +605,15 @@ pub struct RefundRow {
     pub steps: Vec<Step>,
 }
 
-/// Name of the giải chi group a chi belongs to: Quỹ nóng splits "Mua ngoài" from everything else.
-pub fn refund_group_name(t: &Tx) -> &'static str {
-    if is_mua_ngoai(t) {
-        "Mua ngoài"
-    } else {
-        t.fund.map(Fund::name).unwrap_or("Khác")
+/// Mục giải chi of a chi: in a weekly fund, the first mục its category starts with ("Mua ngoài" takes
+/// "Mua ngoài / hàng hóa"); otherwise the fund's own name, so "Quỹ nóng" holds everything else.
+pub fn group_name(t: &Tx, muc: &[String]) -> String {
+    let fund = t.fund.map(Fund::name).unwrap_or("Khác");
+    if t.kind != TxType::Chi || !t.fund.is_some_and(Fund::weekly) {
+        return fund.to_string();
     }
+    let cat = t.danhmuc.to_lowercase();
+    muc.iter().find(|m| cat.starts_with(&m.to_lowercase())).cloned().unwrap_or_else(|| fund.to_string())
 }
 
 fn dd_mm(iso: &str) -> String {
@@ -659,6 +630,8 @@ pub fn group_label(name: &str, items: &[&Tx]) -> String {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct RefundGroup {
+    /// Mục giải chi ("Mua ngoài", "Quỹ nóng", …).
+    pub name: String,
     pub label: String,
     pub fund: Option<Fund>,
     pub total: i64,
@@ -667,11 +640,11 @@ pub struct RefundGroup {
 }
 
 /// Waiting chi grouped per week and per group name, oldest first. Each group is paid back with one THU.
-pub fn refund_groups(txs: &[Tx], today: NaiveDate) -> Vec<RefundGroup> {
-    let mut keys: Vec<(String, &'static str, Option<Fund>)> = vec![];
+pub fn refund_groups(txs: &[Tx], muc: &[String], today: NaiveDate) -> Vec<RefundGroup> {
+    let mut keys: Vec<(String, String, Option<Fund>)> = vec![];
     let mut members: Vec<Vec<&Tx>> = vec![];
     for t in pending_refunds(txs) {
-        let k = (week_key(&t.date), refund_group_name(t), t.fund);
+        let k = (week_key(&t.date), group_name(t, muc), t.fund);
         match keys.iter().position(|x| *x == k) {
             Some(i) => members[i].push(t),
             None => {
@@ -683,13 +656,21 @@ pub fn refund_groups(txs: &[Tx], today: NaiveDate) -> Vec<RefundGroup> {
     keys.into_iter()
         .zip(members)
         .map(|((_, name, fund), items)| RefundGroup {
-            label: group_label(name, &items),
+            label: group_label(&name, &items),
+            name,
             fund,
             total: items.iter().map(|t| t.amount).sum(),
             ids: items.iter().map(|t| t.id.clone()).collect(),
             rows: items.iter().map(|t| RefundRow { t: (*t).clone(), steps: stepper(t, today) }).collect(),
         })
         .collect()
+}
+
+/// Every chi of one fund in one mục, whatever its state, newest first: the "Quản lý mục" screen.
+pub fn muc_rows(txs: &[Tx], f: Fund, name: &str, muc: &[String], today: NaiveDate) -> Vec<RefundRow> {
+    let mut v: Vec<&Tx> = txs.iter().filter(|t| t.kind == TxType::Chi && t.fund == Some(f) && group_name(t, muc) == name).collect();
+    sort_asc(&mut v);
+    v.into_iter().rev().map(|t| RefundRow { t: t.clone(), steps: stepper(t, today) }).collect()
 }
 
 pub fn refund_rows(txs: &[Tx], today: NaiveDate) -> Vec<RefundRow> {
