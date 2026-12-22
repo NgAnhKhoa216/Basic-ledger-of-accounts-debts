@@ -10,6 +10,8 @@ export const app = {
   /** Mục giải chi of the weekly funds, and the one open on the "Quản lý mục" screen. */
   muc: [] as string[],
   mucName: "",
+  /** Number of pictures per transaction id, for the 📷 mark. */
+  pics: {} as Record<string, number>,
   tab: "tongquan",
   /** The fund picked on the start screen; null while the start screen shows. */
   mode: null as Fund | null,

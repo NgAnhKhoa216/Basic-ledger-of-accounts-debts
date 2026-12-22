@@ -33,6 +33,7 @@ pub fn export_json(conn: &Connection, now_iso: &str) -> Result<String> {
         "cauhinhQuy": cfg_val,
         "danhmuc": db::get_categories(conn)?,
         "mucGiaiChi": db::get_muc(conn)?,
+        "hinh": db::images(conn, None)?,
         "giaodich": txs.iter().map(|t| json!({ "id": t.id, "data": tx_data(t) })).collect::<Vec<_>>(),
         "kiemquy": counts.iter().map(|c| {
             let mut d = serde_json::to_value(c).unwrap();
@@ -53,6 +54,8 @@ pub struct Parsed {
     pub categories: Option<Vec<String>>,
     /// Mục giải chi, in JSON backups from this app.
     pub muc: Option<Vec<String>>,
+    /// Pictures of transactions (JSON backups from this app). Added when missing, never replaced.
+    pub images: Vec<db::TxImage>,
     pub txs: Vec<Tx>,
     pub counts: Vec<CashCount>,
 }
@@ -311,6 +314,9 @@ pub fn parse_value(d: &Value) -> Result<Parsed> {
         }
         p.muc = Some(clean);
     }
+    if let Some(list) = d.get("hinh") {
+        p.images = serde_json::from_value(list.clone()).map_err(|e| format!("Phần hình trong file hỏng: {e}"))?;
+    }
     let mut seen = std::collections::HashSet::new();
     for (i, r) in gd.iter().enumerate() {
         // The HTML restore skipped entries without id or data; do the same.
@@ -405,6 +411,9 @@ pub fn apply(conn: &mut Connection, p: &Parsed) -> Result<usize> {
     }
     for c in &p.counts {
         db::put_count(&tx, c)?;
+    }
+    for im in &p.images {
+        db::put_image(&tx, im)?;
     }
     db::commit(tx)?;
     Ok(p.txs.len() + p.counts.len())

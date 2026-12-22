@@ -39,12 +39,15 @@ async function onTick(e: Event): Promise<void> {
   }
   const ok = await confirmDialog("Giải chi",
     "<p style='margin:0'>Ghi <b>THU " + money(g.total) + "</b> vào <b>" + esc(g.fund ? FUNDS[g.fund] : "") +
-    "</b>, ngày hôm nay, nội dung “Giải chi " + esc(g.label) + "” (" + g.rows.length + " dòng chi)?</p>", "Giải chi");
+    "</b>, nội dung “Giải chi " + esc(g.label) + "” (" + g.rows.length + " dòng chi).</p>" +
+    '<label class="field" style="margin-top:12px;max-width:220px"><span>Ngày giải chi (ngày tiền về)</span><input type="date" id="gcDate" value="' + esc(app.today) + '"></label>' +
+    '<p class="small muted" style="margin:6px 0 0">Sổ quỹ ghi dòng THU vào đúng ngày này.</p>', "Giải chi");
+  const date = $<HTMLInputElement>("gcDate").value;
   if (!ok) { cb.checked = false; return; }
   cb.disabled = true;
   try {
-    const thu = await api.refundGroup(g.ids);
-    toast("Đã giải chi, tiền về được ghi vào " + (thu.fund ? FUNDS[thu.fund] : ""));
+    const thu = await api.refundGroup(g.ids, date);
+    toast("Đã giải chi ngày " + dmy(thu.date) + ", tiền về được ghi vào " + (thu.fund ? FUNDS[thu.fund] : ""));
   } catch (err) {
     cb.checked = false;
     toast(errText(err));
@@ -231,23 +234,22 @@ export async function renderMuc(): Promise<void> {
 
 let maWeek = "";
 
-/** Mua ngoài mục: pick a week, see its goods table, copy or save it as a picture (same table as in Sổ theo tuần). */
+/** Every mục, gathered by week: pick a week, see its table, copy or save it as a picture (same table as in Sổ theo tuần). */
 async function renderMucMa(name: string): Promise<void> {
   const box = $("mucMa");
-  box.hidden = !name.toLowerCase().startsWith("mua ngoài");
-  if (box.hidden) return;
+  box.hidden = false;
   const weeks = (await api.weeks(app.mode!)).weeks
     .map((w) => ({ w, items: w.items.filter((x) => x.t.type === "chi" && groupName(x.t, app.muc) === name).map((x) => x.t) }))
     .filter((x) => x.items.length);
   if (!weeks.length) {
-    box.innerHTML = '<div class="empty"><strong>Chưa có khoản mua ngoài nào</strong>Ghi chi với danh mục “' + esc(name) + "” để có bảng theo tuần.</div>";
+    box.innerHTML = '<div class="empty"><strong>Chưa có khoản chi nào trong mục ' + esc(name) + "</strong>Các khoản chi của mục sẽ tự gom theo tuần ở đây.</div>";
     return;
   }
   const cur = weeks.find((x) => x.w.key === maWeek) || weeks[0];
   maWeek = cur.w.key;
   box.innerHTML = '<label class="field" style="max-width:320px"><span>Tuần</span><select id="mucMaWeek">' +
     weeks.map((x) => '<option value="' + esc(x.w.key) + '"' + (x === cur ? " selected" : "") + ">" + esc(x.w.range) + "</option>").join("") +
-    '</select></label><div style="margin-top:14px">' + maTable(cur.w.key, cur.w.range, cur.items) + "</div>";
+    '</select></label><div style="margin-top:14px">' + maTable(cur.w.key, cur.w.range, cur.items, name) + "</div>";
 }
 
 /** Ask for a name and add the mục. A category with that name is added too, so the entry form can pick it. */
@@ -295,11 +297,13 @@ const maByWeek: Record<string, MaData> = {};
 const unit = (t: Tx) => (t.dongia != null ? t.dongia : t.amount);
 
 /** The Mua ngoài table of one week, as shown in "Chi tiết", with Copy hình / Lưu hình PNG. */
-export function maTable(key: string, range: string, items: Tx[]): string {
+export function maTable(key: string, range: string, items: Tx[], muc = "Mua ngoài"): string {
   const total = items.reduce((s, t) => s + t.amount, 0);
+  const goods = muc.toLowerCase().startsWith("mua ngoài");
+  key = muc + " " + key;
   const d: MaData = {
     key, total,
-    title: "CHI TIẾT CÁC KHOẢN MUA NGOÀI (HÀNG HÓA) · " + MA_CS + " · " + range,
+    title: "CHI TIẾT CÁC KHOẢN " + muc.toUpperCase() + (goods ? " (HÀNG HÓA)" : "") + " · " + MA_CS + " · " + range,
     note: items.length + " khoản · tổng " + money(total) + " · đã làm hồ sơ " + items.filter((t) => t.hoso).length + "/" + items.length,
     rows: items.map((t) => [dmy(t.date), t.noidung, t.qty || 1, t.dvt, money(unit(t)), money(t.amount)]),
   };
@@ -393,7 +397,7 @@ async function copyMuaNgoaiImage(d: MaData): Promise<void> {
 }
 
 async function saveMuaNgoaiImage(d: MaData): Promise<void> {
-  const path = await save({ defaultPath: "mua-ngoai-" + d.key + ".png", filters: [{ name: "Hình PNG", extensions: ["png"] }] });
+  const path = await save({ defaultPath: d.key.replace(/[\\/:*?"<>|]/g, "") + ".png", filters: [{ name: "Hình PNG", extensions: ["png"] }] });
   if (!path) return;
   const blob = await pngBlob(d);
   if (!blob) { toast("Không tạo được hình."); return; }

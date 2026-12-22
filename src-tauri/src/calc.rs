@@ -430,12 +430,23 @@ pub fn month_days(month: &str) -> Vec<String> {
 }
 
 #[derive(Debug, Clone, Serialize)]
+pub struct DayItem {
+    pub t: Tx,
+    /// Signed effect on the fund: + money in, - money out.
+    pub e: i64,
+}
+
+/// One day (or, by_week, one week) of a fund: balances, totals and the lines with their nội dung.
+#[derive(Debug, Clone, Serialize)]
 pub struct DayRow {
     pub date: String,
+    /// Last day of the period (same as date for a day).
+    pub to: String,
     pub start: Option<i64>,
     pub thu: i64,
     pub chi: i64,
     pub end: Option<i64>,
+    pub items: Vec<DayItem>,
 }
 
 pub fn fund_month(txs: &[Tx], cfg: &Config, f: Fund, days: &[String]) -> Vec<DayRow> {
@@ -447,6 +458,7 @@ pub fn fund_month(txs: &[Tx], cfg: &Config, f: Fund, days: &[String]) -> Vec<Day
                 so + rows.iter().filter(|t| t.date.as_str() < d.as_str()).map(|t| effect(t, f)).sum::<i64>()
             });
             let mut fl = InOut::default();
+            let mut items = vec![];
             for t in rows.iter().filter(|t| t.date == *d) {
                 let e = effect(t, f);
                 if e > 0 {
@@ -454,10 +466,30 @@ pub fn fund_month(txs: &[Tx], cfg: &Config, f: Fund, days: &[String]) -> Vec<Day
                 } else {
                     fl.chi -= e
                 }
+                items.push(DayItem { t: (*t).clone(), e });
             }
-            DayRow { date: d.clone(), start, thu: fl.thu, chi: fl.chi, end: start.map(|s| s + fl.thu - fl.chi) }
+            DayRow { date: d.clone(), to: d.clone(), start, thu: fl.thu, chi: fl.chi, end: start.map(|s| s + fl.thu - fl.chi), items }
         })
         .collect()
+}
+
+/// Fold day rows into Monday-to-Sunday weeks (cut at the month's edges).
+pub fn by_week(days: Vec<DayRow>) -> Vec<DayRow> {
+    let week = |d: &str| parse(d).map(|x| x.iso_week());
+    let mut out: Vec<DayRow> = vec![];
+    for d in days {
+        match out.last_mut() {
+            Some(w) if week(&w.date) == week(&d.date) => {
+                w.to = d.to;
+                w.thu += d.thu;
+                w.chi += d.chi;
+                w.end = d.end;
+                w.items.extend(d.items);
+            }
+            _ => out.push(d),
+        }
+    }
+    out
 }
 
 // ---------- sổ quỹ ----------

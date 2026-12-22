@@ -137,6 +137,65 @@ const MIGRATIONS: &[&str] = &[
     );
     INSERT INTO muc (position, name) VALUES (0, 'Mua ngoài');
     "#,
+    // v4: login accounts, history of every change to a transaction (written by triggers, so restore,
+    // import and giải chi are logged too, inside the same statement), and pictures attached to a transaction.
+    // put_tx is INSERT OR REPLACE, so an edit is seen by the BEFORE INSERT trigger while the old row still exists.
+    r#"
+    CREATE TABLE users (
+        name        TEXT PRIMARY KEY COLLATE NOCASE,
+        salt        TEXT NOT NULL,
+        hash        TEXT NOT NULL,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE TABLE app_session (
+        k           TEXT PRIMARY KEY,
+        v           TEXT NOT NULL
+    );
+    INSERT INTO app_session (k, v) VALUES ('user', '');
+    CREATE TABLE history (
+        id          INTEGER PRIMARY KEY AUTOINCREMENT,
+        at          INTEGER NOT NULL,
+        user        TEXT NOT NULL DEFAULT '',
+        action      TEXT NOT NULL,
+        tx_id       TEXT NOT NULL,
+        before      TEXT,
+        after       TEXT
+    );
+    CREATE INDEX idx_history_tx ON history(tx_id);
+    CREATE TABLE tx_images (
+        id          TEXT PRIMARY KEY,
+        tx_id       TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        mime        TEXT NOT NULL,
+        data        BLOB NOT NULL,
+        created_at  INTEGER NOT NULL
+    );
+    CREATE INDEX idx_images_tx ON tx_images(tx_id);
+    CREATE TRIGGER history_tx_put BEFORE INSERT ON transactions
+    WHEN (SELECT json_object('id', o.id, 'date', o.date, 'type', o.type, 'fund', o.fund, 'from_fund', o.from_fund, 'to_fund', o.to_fund, 'amount', o.amount, 'qty', o.qty, 'dvt', o.dvt, 'dongia', o.dongia, 'noidung', o.noidung, 'danhmuc', o.danhmuc, 'nguoigd', o.nguoigd, 'ghichu', o.ghichu, 'hoso', o.hoso, 'cho', o.cho, 'da_ve', o.da_ve) FROM transactions o WHERE o.id = NEW.id) IS NOT json_object('id', NEW.id, 'date', NEW.date, 'type', NEW.type, 'fund', NEW.fund, 'from_fund', NEW.from_fund, 'to_fund', NEW.to_fund, 'amount', NEW.amount, 'qty', NEW.qty, 'dvt', NEW.dvt, 'dongia', NEW.dongia, 'noidung', NEW.noidung, 'danhmuc', NEW.danhmuc, 'nguoigd', NEW.nguoigd, 'ghichu', NEW.ghichu, 'hoso', NEW.hoso, 'cho', NEW.cho, 'da_ve', NEW.da_ve)
+    BEGIN
+        INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'),
+            CASE WHEN EXISTS (SELECT 1 FROM transactions WHERE id = NEW.id) THEN 'sua' ELSE 'them' END,
+            NEW.id, (SELECT json_object('id', o.id, 'date', o.date, 'type', o.type, 'fund', o.fund, 'from_fund', o.from_fund, 'to_fund', o.to_fund, 'amount', o.amount, 'qty', o.qty, 'dvt', o.dvt, 'dongia', o.dongia, 'noidung', o.noidung, 'danhmuc', o.danhmuc, 'nguoigd', o.nguoigd, 'ghichu', o.ghichu, 'hoso', o.hoso, 'cho', o.cho, 'da_ve', o.da_ve) FROM transactions o WHERE o.id = NEW.id), json_object('id', NEW.id, 'date', NEW.date, 'type', NEW.type, 'fund', NEW.fund, 'from_fund', NEW.from_fund, 'to_fund', NEW.to_fund, 'amount', NEW.amount, 'qty', NEW.qty, 'dvt', NEW.dvt, 'dongia', NEW.dongia, 'noidung', NEW.noidung, 'danhmuc', NEW.danhmuc, 'nguoigd', NEW.nguoigd, 'ghichu', NEW.ghichu, 'hoso', NEW.hoso, 'cho', NEW.cho, 'da_ve', NEW.da_ve));
+    END;
+    CREATE TRIGGER history_tx_update AFTER UPDATE ON transactions
+    WHEN json_object('id', OLD.id, 'date', OLD.date, 'type', OLD.type, 'fund', OLD.fund, 'from_fund', OLD.from_fund, 'to_fund', OLD.to_fund, 'amount', OLD.amount, 'qty', OLD.qty, 'dvt', OLD.dvt, 'dongia', OLD.dongia, 'noidung', OLD.noidung, 'danhmuc', OLD.danhmuc, 'nguoigd', OLD.nguoigd, 'ghichu', OLD.ghichu, 'hoso', OLD.hoso, 'cho', OLD.cho, 'da_ve', OLD.da_ve) IS NOT json_object('id', NEW.id, 'date', NEW.date, 'type', NEW.type, 'fund', NEW.fund, 'from_fund', NEW.from_fund, 'to_fund', NEW.to_fund, 'amount', NEW.amount, 'qty', NEW.qty, 'dvt', NEW.dvt, 'dongia', NEW.dongia, 'noidung', NEW.noidung, 'danhmuc', NEW.danhmuc, 'nguoigd', NEW.nguoigd, 'ghichu', NEW.ghichu, 'hoso', NEW.hoso, 'cho', NEW.cho, 'da_ve', NEW.da_ve)
+    BEGIN
+        INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'), 'sua', NEW.id, json_object('id', OLD.id, 'date', OLD.date, 'type', OLD.type, 'fund', OLD.fund, 'from_fund', OLD.from_fund, 'to_fund', OLD.to_fund, 'amount', OLD.amount, 'qty', OLD.qty, 'dvt', OLD.dvt, 'dongia', OLD.dongia, 'noidung', OLD.noidung, 'danhmuc', OLD.danhmuc, 'nguoigd', OLD.nguoigd, 'ghichu', OLD.ghichu, 'hoso', OLD.hoso, 'cho', OLD.cho, 'da_ve', OLD.da_ve), json_object('id', NEW.id, 'date', NEW.date, 'type', NEW.type, 'fund', NEW.fund, 'from_fund', NEW.from_fund, 'to_fund', NEW.to_fund, 'amount', NEW.amount, 'qty', NEW.qty, 'dvt', NEW.dvt, 'dongia', NEW.dongia, 'noidung', NEW.noidung, 'danhmuc', NEW.danhmuc, 'nguoigd', NEW.nguoigd, 'ghichu', NEW.ghichu, 'hoso', NEW.hoso, 'cho', NEW.cho, 'da_ve', NEW.da_ve));
+    END;
+    CREATE TRIGGER history_tx_delete AFTER DELETE ON transactions
+    BEGIN
+        INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'), 'xoa', OLD.id, json_object('id', OLD.id, 'date', OLD.date, 'type', OLD.type, 'fund', OLD.fund, 'from_fund', OLD.from_fund, 'to_fund', OLD.to_fund, 'amount', OLD.amount, 'qty', OLD.qty, 'dvt', OLD.dvt, 'dongia', OLD.dongia, 'noidung', OLD.noidung, 'danhmuc', OLD.danhmuc, 'nguoigd', OLD.nguoigd, 'ghichu', OLD.ghichu, 'hoso', OLD.hoso, 'cho', OLD.cho, 'da_ve', OLD.da_ve), NULL);
+    END;
+    CREATE TRIGGER history_image_add AFTER INSERT ON tx_images
+    BEGIN
+        INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'), 'them_hinh', NEW.tx_id, NULL, json_object('name', NEW.name));
+    END;
+    CREATE TRIGGER history_image_delete AFTER DELETE ON tx_images
+    BEGIN
+        INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'), 'xoa_hinh', OLD.tx_id, json_object('name', OLD.name), NULL);
+    END;
+    "#,
 ];
 
 pub fn latest_version() -> i64 {
@@ -161,6 +220,8 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     migrate(&mut conn, version)?;
     load_funds(&conn)?;
+    // Nobody is logged in when the app starts.
+    set_session_user(&conn, "")?;
     Ok(conn)
 }
 
@@ -317,12 +378,15 @@ pub fn put_tx(conn: &Connection, t: &Tx) -> Result<()> {
     Ok(())
 }
 
+/// Delete a row and its pictures together. The history keeps what the row held.
 pub fn delete_tx(conn: &Connection, id: &str) -> Result<()> {
-    let n = conn.execute("DELETE FROM transactions WHERE id = ?1", [id]).map_err(err)?;
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let n = tx.execute("DELETE FROM transactions WHERE id = ?1", [id]).map_err(err)?;
     if n == 0 {
         return Err("Không tìm thấy giao dịch này.".into());
     }
-    Ok(())
+    tx.execute("DELETE FROM tx_images WHERE tx_id = ?1", [id]).map_err(err)?;
+    tx.commit().map_err(err)
 }
 
 /// Giải chi: write the THU and mark the chi as paid back, both or neither.
@@ -370,6 +434,13 @@ pub fn refund_many(
             return Err("Các khoản giải chi cùng lúc phải thuộc cùng một quỹ.".into());
         }
         items.push(orig);
+    }
+    // The giải chi day is the THU's date in the book; money cannot come back before it went out.
+    if !valid_date(today) {
+        return Err("Chọn ngày giải chi.".into());
+    }
+    if let Some(last) = items.iter().map(|t| t.date.as_str()).max().filter(|d| *d > today) {
+        return Err(format!("Ngày giải chi phải từ {} trở đi (ngày của khoản chi cuối).", crate::calc::dmy(last)));
     }
     let mut amount: i64 = 0;
     for t in &items {
@@ -644,4 +715,149 @@ mod tests {
         c1.execute("INSERT INTO transactions (id, date, type, fund, amount, created_at) VALUES ('c', '2026-12-04', 'thu', 'fx', 1, 4)", [])
             .unwrap();
     }
+}
+
+// ---------- tài khoản, lịch sử, hình ----------
+
+fn hash_pw(salt: &str, pw: &str) -> String {
+    use sha2::{Digest, Sha256};
+    // Many rounds so a copied database file is slow to brute-force.
+    let mut h = Sha256::digest(format!("{salt}:{pw}").as_bytes());
+    for _ in 0..20_000 {
+        h = Sha256::digest(h);
+    }
+    h.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn list_users(conn: &Connection) -> Result<Vec<String>> {
+    let mut st = conn.prepare("SELECT name FROM users ORDER BY created_at").map_err(err)?;
+    let rows = st.query_map([], |r| r.get(0)).map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<String>>>().map_err(err)
+}
+
+/// Add an account, or set a new password when the name exists.
+pub fn put_user(conn: &Connection, name: &str, pw: &str, salt: &str, now_ms: i64) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 40 {
+        return Err("Tên đăng nhập từ 1 đến 40 ký tự.".into());
+    }
+    if pw.chars().count() < 4 {
+        return Err("Mật khẩu ít nhất 4 ký tự.".into());
+    }
+    conn.execute(
+        "INSERT INTO users (name, salt, hash, created_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(name) DO UPDATE SET salt = excluded.salt, hash = excluded.hash",
+        params![name, salt, hash_pw(salt, pw), now_ms],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+pub fn delete_user(conn: &Connection, name: &str) -> Result<()> {
+    conn.execute("DELETE FROM users WHERE name = ?1", [name]).map_err(err)?;
+    Ok(())
+}
+
+/// The account's name as stored, if the password matches.
+pub fn check_login(conn: &Connection, name: &str, pw: &str) -> Result<Option<String>> {
+    let row: Option<(String, String, String)> = conn
+        .query_row("SELECT name, salt, hash FROM users WHERE name = ?1", [name.trim()], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()
+        .map_err(err)?;
+    Ok(row.filter(|(_, salt, hash)| &hash_pw(salt, pw) == hash).map(|(n, _, _)| n))
+}
+
+/// Who the history triggers write as the author of a change.
+pub fn set_session_user(conn: &Connection, name: &str) -> Result<()> {
+    conn.execute("UPDATE app_session SET v = ?1 WHERE k = 'user'", [name]).map_err(err)?;
+    Ok(())
+}
+
+pub fn session_user(conn: &Connection) -> Result<String> {
+    conn.query_row("SELECT v FROM app_session WHERE k = 'user'", [], |r| r.get(0)).map_err(err)
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryRow {
+    pub id: i64,
+    pub at: i64,
+    pub user: String,
+    pub action: String,
+    pub tx_id: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+/// Newest first. `tx_id` narrows it to one transaction.
+pub fn list_history(conn: &Connection, tx_id: Option<&str>, limit: i64) -> Result<Vec<HistoryRow>> {
+    let mut st = conn
+        .prepare(
+            "SELECT id, at, user, action, tx_id, before, after FROM history
+             WHERE ?1 IS NULL OR tx_id = ?1 ORDER BY id DESC LIMIT ?2",
+        )
+        .map_err(err)?;
+    let rows = st
+        .query_map(params![tx_id, limit], |r| {
+            Ok(HistoryRow { id: r.get(0)?, at: r.get(1)?, user: r.get(2)?, action: r.get(3)?, tx_id: r.get(4)?, before: r.get(5)?, after: r.get(6)? })
+        })
+        .map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TxImage {
+    pub id: String,
+    pub tx_id: String,
+    pub name: String,
+    pub mime: String,
+    /// Base64, so the picture can go into a JSON backup and an <img src="data:…">.
+    pub data: String,
+    pub created_at: i64,
+}
+
+pub fn put_image(conn: &Connection, im: &TxImage) -> Result<()> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD.decode(&im.data).map_err(|_| "Hình hỏng, không đọc được.".to_string())?;
+    conn.execute(
+        "INSERT OR IGNORE INTO tx_images (id, tx_id, name, mime, data, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![im.id, im.tx_id, im.name, im.mime, bytes, im.created_at],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Pictures of one transaction, or of every transaction (backup) when tx_id is None.
+pub fn images(conn: &Connection, tx_id: Option<&str>) -> Result<Vec<TxImage>> {
+    use base64::Engine;
+    let mut st = conn
+        .prepare("SELECT id, tx_id, name, mime, data, created_at FROM tx_images WHERE ?1 IS NULL OR tx_id = ?1 ORDER BY created_at, id")
+        .map_err(err)?;
+    let rows = st
+        .query_map(params![tx_id], |r| {
+            let data: Vec<u8> = r.get(4)?;
+            Ok(TxImage {
+                id: r.get(0)?,
+                tx_id: r.get(1)?,
+                name: r.get(2)?,
+                mime: r.get(3)?,
+                data: base64::engine::general_purpose::STANDARD.encode(data),
+                created_at: r.get(5)?,
+            })
+        })
+        .map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+}
+
+pub fn delete_image(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM tx_images WHERE id = ?1", [id]).map_err(err)?;
+    Ok(())
+}
+
+/// Number of pictures per transaction, for the 📷 mark in lists.
+pub fn image_counts(conn: &Connection) -> Result<std::collections::BTreeMap<String, i64>> {
+    let mut st = conn.prepare("SELECT tx_id, COUNT(*) FROM tx_images GROUP BY tx_id").map_err(err)?;
+    let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
+    rows.collect::<rusqlite::Result<_>>().map_err(err)
 }

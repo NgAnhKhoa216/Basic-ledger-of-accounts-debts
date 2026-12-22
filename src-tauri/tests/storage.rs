@@ -20,6 +20,7 @@ fn input(kind: TxType, fund: Option<Fund>, qty: i64, dongia: i64) -> service::Tx
         ghichu: String::new(),
         hoso: false,
         cho: false,
+        images: vec![],
     }
 }
 
@@ -269,6 +270,10 @@ fn backup_round_trip_restores_identical_data() {
     let mut src = setup();
     let mut i = input(TxType::Chi, Some(Fund::Q5), 2, 15_000);
     i.hoso = true;
+    let dir = tempfile::tempdir().unwrap();
+    let pic = dir.path().join("hoa-don.png");
+    std::fs::write(&pic, b"\x89PNG fake picture bytes").unwrap();
+    i.images = vec![pic.to_string_lossy().into()];
     let t = service::save_tx(&mut src, &i, "2026-12-10", 5).unwrap();
     db::refund(&mut src, &t.id, "2026-12-12", "R", 6).unwrap();
     db::save_categories(&mut src, &["A".into(), "B".into()]).unwrap();
@@ -287,6 +292,9 @@ fn backup_round_trip_restores_identical_data() {
     assert_eq!(db::get_categories(&dst).unwrap(), vec!["A", "B"]);
     assert_eq!(db::get_muc(&dst).unwrap(), vec!["Mua ngoài", "Đồ cúng"]);
     assert_eq!(db::all_counts(&dst).unwrap(), db::all_counts(&src).unwrap());
+    let pics = db::images(&dst, Some(&t.id)).unwrap();
+    assert_eq!(pics, db::images(&src, Some(&t.id)).unwrap());
+    assert_eq!((pics.len(), pics[0].name.as_str(), pics[0].mime.as_str()), (1, "hoa-don.png", "image/png"));
 }
 
 #[test]
@@ -529,4 +537,41 @@ fn repay_loan_moves_money_back_and_never_more_than_owed() {
     let rest = service::repay_loan(&mut c, 600_000, "2026-12-22", 3).unwrap();
     assert_eq!(rest.noidung, "Trả hết quỹ mượn");
     assert_eq!(calc::net_loan(&db::all_tx(&c).unwrap()), 0);
+}
+
+#[test]
+fn every_change_to_a_row_is_in_the_history_with_who_made_it() {
+    let mut c = setup();
+    assert!(db::list_users(&c).unwrap().is_empty());
+    db::put_user(&c, "Đức", "1234", "salt", 1).unwrap();
+    assert!(db::put_user(&c, "X", "12", "s", 1).is_err(), "password too short");
+    assert_eq!(db::check_login(&c, " Đức ", "1234").unwrap().as_deref(), Some("Đức"));
+    assert_eq!(db::check_login(&c, "Đức", "sai").unwrap(), None);
+    db::set_session_user(&c, "Đức").unwrap();
+
+    let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 1, 10_000), "2026-12-10", 1).unwrap();
+    let mut edit = input(TxType::Chi, Some(Fund::Q5), 1, 12_000);
+    edit.id = Some(t.id.clone());
+    service::save_tx(&mut c, &edit, "2026-12-10", 2).unwrap();
+    // Saving the same row again changes nothing and logs nothing.
+    service::save_tx(&mut c, &edit, "2026-12-10", 3).unwrap();
+    db::delete_tx(&c, &t.id).unwrap();
+
+    let h = db::list_history(&c, Some(&t.id), 50).unwrap();
+    let acts: Vec<&str> = h.iter().rev().map(|r| r.action.as_str()).collect();
+    assert_eq!(acts, vec!["them", "sua", "xoa"]);
+    assert!(h.iter().all(|r| r.user == "Đức"));
+    let sua = &h[1];
+    assert!(sua.before.as_deref().unwrap().contains("10000") && sua.after.as_deref().unwrap().contains("12000"));
+}
+
+#[test]
+fn giai_chi_is_written_on_the_day_picked_and_never_before_the_chi() {
+    let mut c = setup();
+    let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 1, 50_000), "2026-12-10", 1).unwrap();
+    let ids = vec![t.id.clone()];
+    assert!(db::refund_many(&mut c, &ids, "Giải chi", "", "2026-12-09", "G0", 2).is_err());
+    let thu = db::refund_many(&mut c, &ids, "Giải chi", "", "2026-12-15", "G1", 2).unwrap();
+    assert_eq!(thu.date, "2026-12-15");
+    assert_eq!(db::get_tx(&c, &t.id).unwrap().unwrap().da_ve, "2026-12-15");
 }

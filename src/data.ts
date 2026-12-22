@@ -1,30 +1,45 @@
-// "Dữ liệu" tab: monthly report, CSV export, JSON/Excel backup and restore.
+// "Sổ theo dõi" tab (thu chi theo ngày / tuần) and "Dữ liệu" tab: JSON/Excel backup and restore.
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type DayRow } from "./api";
 import { resetCatDraft } from "./settings";
 import { app } from "./state";
-import { $, dmy, errText, esc, fillFundSelects, FUNDS, money, setFunds, toast } from "./util";
+import { $, dmy, errText, esc, fillFundSelects, FUNDS, money, nd, remember, setFunds, toast } from "./util";
 
 const repMonth = () => $<HTMLInputElement>("repMonth").value || app.today.slice(0, 7);
 
+let repWeek = false;
+
+/** Sổ theo dõi: one row per day (or week) with its balances, then each line's nội dung under it. */
 export async function renderReport(): Promise<void> {
-  $("dbPath").textContent = app.dbPath;
   const m = repMonth();
   const f = app.mode!;
   let r: DayRow[];
   try {
-    r = await api.report(f, m);
+    r = await api.report(f, m, repWeek);
   } catch (e) {
     $("repSummary").textContent = errText(e);
     return;
   }
+  const all = $<HTMLInputElement>("repAll").checked;
+  $("repHeadDate").textContent = repWeek ? "Tuần" : "Ngày";
+  const moved = r.filter((d) => d.items.length);
   $("repSummary").textContent = !r.length || r[0].start == null ? FUNDS[f] + ": chưa có số dư đầu"
-    : FUNDS[f] + ": đầu tháng " + money(r[0].start) + " · cuối tháng " + money(r[r.length - 1].end);
-  $("repBody").innerHTML = r.map((d) =>
-    '<tr><td class="num">' + dmy(d.date) + "</td>" + (d.end == null ? '<td class="r muted" colspan="4">—</td>'
-      : '<td class="r">' + money(d.start) + '</td><td class="r in">' + (d.thu ? money(d.thu) : "") + "</td>" +
-        '<td class="r out">' + (d.chi ? money(d.chi) : "") + '</td><td class="r"><b>' + money(d.end) + "</b></td>") +
-    "</tr>").join("");
+    : FUNDS[f] + ": đầu tháng " + money(r[0].start) + " · thu " + money(r.reduce((s, d) => s + d.thu, 0)) +
+      " · chi " + money(r.reduce((s, d) => s + d.chi, 0)) + " · cuối tháng " + money(r[r.length - 1].end) +
+      " · " + moved.length + (repWeek ? " tuần" : " ngày") + " có phát sinh";
+  const label = (d: DayRow) => d.date === d.to ? dmy(d.date) : dmy(d.date).slice(0, 5) + " - " + dmy(d.to);
+  const rows = (all ? r : moved).map((d) =>
+    '<tr class="weekrow"><td class="num"><b>' + label(d) + "</b></td><td>" +
+    (d.items.length ? '<span class="small muted">' + d.items.length + " khoản</span>" : '<span class="small muted">Không phát sinh</span>') + "</td>" +
+    (d.end == null ? '<td class="r muted" colspan="4">—</td>'
+      : '<td class="r">' + money(d.start) + '</td><td class="r in"><b>' + (d.thu ? money(d.thu) : "") + "</b></td>" +
+        '<td class="r out"><b>' + (d.chi ? money(d.chi) : "") + '</b></td><td class="r"><b>' + money(d.end) + "</b></td>") + "</tr>" +
+    d.items.map(({ t, e }) =>
+      '<tr data-id="' + esc(remember(t)) + '"><td class="num small muted" style="padding-left:22px">' + (repWeek ? dmy(t.date) : "") + "</td>" +
+      "<td>" + nd(t) + '<div class="small muted">' + esc([t.type === "chuyen" ? (e > 0 ? "Nhận từ " + FUNDS[t.from!] : "Chuyển sang " + FUNDS[t.to!]) : t.danhmuc, t.nguoigd].filter(Boolean).join(" · ")) + "</div></td>" +
+      '<td></td><td class="r in">' + (e > 0 ? money(e) : "") + '</td><td class="r out">' + (e < 0 ? money(-e) : "") + "</td><td></td></tr>").join(""));
+  $("repBody").innerHTML = rows.join("") ||
+    '<tr><td colspan="6"><div class="empty"><strong>Tháng này chưa có phát sinh</strong>Chọn tháng khác, hoặc tick “Hiện cả ngày không phát sinh”.</div></td></tr>';
 }
 
 const JSON_F = [{ name: "File sao lưu JSON", extensions: ["json"] }];
@@ -71,10 +86,11 @@ async function exportXlsx(): Promise<void> {
 }
 
 /** Ask before writing. Resolves true on "Đồng ý". */
-export function confirmDialog(title: string, html: string, yes = "Đồng ý"): Promise<boolean> {
+export function confirmDialog(title: string, html: string, yes = "Đồng ý", canCancel = true): Promise<boolean> {
   $("confirmTitle").textContent = title;
   $("confirmBody").innerHTML = html;
   $("confirmYes").textContent = yes;
+  $("confirmNo").hidden = !canCancel;
   $("confirmScrim").hidden = false;
   return new Promise((resolve) => {
     const done = (v: boolean) => {
@@ -155,4 +171,12 @@ export function wireData(): void {
   $("btnRestore").addEventListener("click", () => void restoreData());
   $("btnRepXlsx").addEventListener("click", () => void exportSo(repMonth()));
   $("repMonth").addEventListener("input", () => void renderReport());
+  $("repAll").addEventListener("change", () => void renderReport());
+  $("repBy").addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-by]");
+    if (!b) return;
+    repWeek = b.dataset.by === "week";
+    $("repBy").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    void renderReport();
+  });
 }

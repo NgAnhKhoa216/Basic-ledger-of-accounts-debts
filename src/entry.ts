@@ -1,5 +1,8 @@
 // "Ghi giao dịch" sheet: create, edit and delete one transaction.
-import { api, type Fund, type Tx, type TxType } from "./api";
+import { open } from "@tauri-apps/plugin-dialog";
+import { api, type Fund, type Tx, type TxImage, type TxType } from "./api";
+import { showTxHistory } from "./auth";
+import { confirmDialog } from "./data";
 import { resetCatDraft } from "./settings";
 import { app } from "./state";
 import { $, errText, esc, isWeekly, money, show, toast } from "./util";
@@ -7,6 +10,9 @@ import { $, errText, esc, isWeekly, money, show, toast } from "./util";
 let editing: Tx | null = null;
 let entryType: TxType = "thu";
 let pendingDelete = false;
+/** Pictures already saved with the row, and files picked to attach on "Lưu". */
+let pics: TxImage[] = [];
+let newPics: string[] = [];
 
 const val = (id: string) => $<HTMLInputElement>(id).value;
 
@@ -100,6 +106,11 @@ export function openEntry(t: Tx | null, fund: Fund = "qcs"): void {
   $<HTMLInputElement>("eDone").checked = t ? t.hoso : false;
   $<HTMLInputElement>("eCho").checked = t ? t.cho && !t.daVe : false;
   setEntryType(t ? t.type : "thu");
+  pics = [];
+  newPics = [];
+  $("eHist").hidden = !t;
+  renderPics();
+  if (t) void api.images(t.id).then((list) => { if (editing === t) { pics = list; renderPics(); } }).catch((e) => toast(errText(e)));
   $("entryScrim").hidden = false;
   setTimeout(() => $("eAmount").focus(), 50);
 }
@@ -137,6 +148,7 @@ async function saveEntry(): Promise<void> {
       ghichu: val("eNote"),
       hoso: !$("eDoneWrap").hidden && $<HTMLInputElement>("eDone").checked,
       cho: $<HTMLInputElement>("eCho").checked,
+      images: newPics,
     });
     await addCategory(cat);
     const wasEdit = !!editing;
@@ -171,14 +183,68 @@ async function deleteEntry(): Promise<void> {
   }
 }
 
+const baseName = (p: string) => p.split(/[\\/]/).pop() || p;
+
+function renderPics(): void {
+  $("ePics").innerHTML = pics.map((p) =>
+    '<span class="pic"><button type="button" class="pic-img" data-pic="' + esc(p.id) + '" title="' + esc(p.name) + '">' +
+    '<img alt="' + esc(p.name) + '" src="data:' + esc(p.mime) + ";base64," + p.data + '"></button>' +
+    '<button type="button" class="pic-x" data-pic-del="' + esc(p.id) + '" aria-label="Xóa hình">✕</button></span>').join("") +
+    newPics.map((path, i) =>
+      '<span class="pic pic-new" title="' + esc(path) + '">' + esc(baseName(path)) + '<span class="small muted"> · chưa lưu</span>' +
+      '<button type="button" class="pic-x" data-pic-drop="' + i + '" aria-label="Bỏ hình">✕</button></span>').join("") ||
+    '<span class="small muted">Chưa có hình. Bấm “+ Thêm hình” để chọn ảnh hóa đơn, chứng từ.</span>';
+}
+
+async function addPics(): Promise<void> {
+  const picked = await open({ multiple: true, filters: [{ name: "Hình", extensions: ["jpg", "jpeg", "png", "webp", "gif", "bmp"] }] });
+  if (!picked) return;
+  newPics.push(...(Array.isArray(picked) ? picked : [picked]));
+  renderPics();
+}
+
+async function onPicsClick(e: Event): Promise<void> {
+  const el = e.target as HTMLElement;
+  const drop = el.closest<HTMLElement>("[data-pic-drop]");
+  if (drop) { newPics.splice(Number(drop.dataset.picDrop), 1); renderPics(); return; }
+  const del = el.closest<HTMLElement>("[data-pic-del]");
+  if (del) {
+    const p = pics.find((x) => x.id === del.dataset.picDel);
+    if (!p || !(await confirmDialog("Xóa hình", "<p style='margin:0'>Xóa hình <b>" + esc(p.name) + "</b> khỏi giao dịch này?</p>", "Xóa hình"))) return;
+    try {
+      await api.deleteImage(p.id);
+      pics = pics.filter((x) => x !== p);
+      renderPics();
+      toast("Đã xóa hình");
+    } catch (err) {
+      toast(errText(err));
+    }
+    return;
+  }
+  const show = el.closest<HTMLElement>("[data-pic]");
+  const p = show && pics.find((x) => x.id === show.dataset.pic);
+  if (p) showPic(p);
+}
+
+export function showPic(p: TxImage): void {
+  $<HTMLImageElement>("picBig").src = "data:" + p.mime + ";base64," + p.data;
+  $("picCap").textContent = p.name + " · bấm để đóng";
+  $("picScrim").hidden = false;
+}
+
 export function wireEntry(): void {
+  $("ePicAdd").addEventListener("click", () => void addPics());
+  $("ePics").addEventListener("click", (e) => void onPicsClick(e));
+  $("picScrim").addEventListener("click", () => ($("picScrim").hidden = true));
+  $("eHist").addEventListener("click", () => { if (editing) void showTxHistory(editing.id); });
   $("entryClose").addEventListener("click", closeEntry);
   $("eCancel").addEventListener("click", closeEntry);
   $("entryScrim").addEventListener("click", (e) => {
     if (e.target === $("entryScrim")) closeEntry();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("entryScrim").hidden) closeEntry();
+    if (e.key === "Escape" && !$("picScrim").hidden) { $("picScrim").hidden = true; return; }
+    if (e.key === "Escape" && !$("entryScrim").hidden && $("confirmScrim").hidden) closeEntry();
     if (e.key === "Enter" && e.ctrlKey && !$("entryScrim").hidden) void saveEntry();
   });
   $("eSave").addEventListener("click", () => void saveEntry());

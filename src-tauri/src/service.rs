@@ -55,6 +55,9 @@ pub struct TxInput {
     pub ghichu: String,
     pub hoso: bool,
     pub cho: bool,
+    /// Picture files to attach, saved with the row in the same transaction.
+    #[serde(default)]
+    pub images: Vec<String>,
 }
 
 fn too_long(s: &str, max: usize, what: &str) -> Result<()> {
@@ -153,8 +156,42 @@ pub fn save_tx(conn: &mut Connection, input: &TxInput, today: &str, now_ms: i64)
     let id = input.id.clone().unwrap_or_else(|| new_id(now_ms));
     let t = build_tx(input, prev.as_ref(), today, now_ms, id)?;
     db::put_tx(&tx, &t)?;
+    for path in &input.images {
+        db::put_image(&tx, &read_image(path, &t.id, now_ms)?)?;
+    }
     db::commit(tx)?;
     Ok(t)
+}
+
+const MAX_IMAGE: u64 = 8 * 1024 * 1024;
+
+/// Read a picture file for a transaction. Only common photo types, at most 8 MB.
+pub fn read_image(path: &str, tx_id: &str, now_ms: i64) -> Result<db::TxImage> {
+    use base64::Engine;
+    let p = std::path::Path::new(path);
+    let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("hinh").to_string();
+    let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    let mime = match ext.as_str() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "bmp" => "image/bmp",
+        _ => return Err(format!("“{name}” không phải hình (jpg, png, webp, gif, bmp).")),
+    };
+    let size = std::fs::metadata(p).map_err(|e| format!("Không đọc được “{name}”: {e}"))?.len();
+    if size > MAX_IMAGE {
+        return Err(format!("Hình “{name}” lớn quá 8 MB."));
+    }
+    let bytes = std::fs::read(p).map_err(|e| format!("Không đọc được “{name}”: {e}"))?;
+    Ok(db::TxImage {
+        id: new_id(now_ms),
+        tx_id: tx_id.to_string(),
+        name,
+        mime: mime.into(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+        created_at: now_ms,
+    })
 }
 
 pub fn save_config(conn: &mut Connection, cfg: &Config) -> Result<()> {
@@ -270,6 +307,7 @@ pub fn repay_loan(conn: &mut Connection, amount: i64, today: &str, now_ms: i64) 
         ghichu: String::new(),
         hoso: false,
         cho: false,
+        images: vec![],
     };
     let t = build_tx(&input, None, today, now_ms, new_id(now_ms))?;
     db::put_tx(&tx, &t)?;

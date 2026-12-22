@@ -81,7 +81,10 @@ export interface WeeksView { hasCfg: boolean; balance: number | null; weeks: Wee
 export interface RefundRow { t: Tx; steps: Step[] }
 /** One giải chi group: one mục ("Mua ngoài", "Quỹ nóng", an added mục) of one week. */
 export interface RefundGroup { name: string; label: string; fund: Fund | null; total: number; ids: string[]; rows: RefundRow[] }
-export interface DayRow { date: string; start: number | null; thu: number; chi: number; end: number | null }
+export interface DayRow { date: string; to: string; start: number | null; thu: number; chi: number; end: number | null; items: { t: Tx; e: number }[] }
+export interface AuthState { loginOn: boolean; user: string; users: string[] }
+export interface HistoryRow { id: number; at: number; user: string; action: string; txId: string; before: string | null; after: string | null }
+export interface TxImage { id: string; txId: string; name: string; mime: string; data: string; createdAt: number }
 export interface CountResult { total: number; book: number | null; diff: number | null }
 export interface CashCount {
   id: string; date: string; fund: Fund; qty: Record<string, number>;
@@ -111,6 +114,8 @@ export interface TxInput {
   ghichu: string;
   hoso: boolean;
   cho: boolean;
+  /** Picture files to attach with the save. */
+  images: string[];
 }
 
 export const api = {
@@ -122,7 +127,7 @@ export const api = {
   muc: () => invoke<string[]>("get_muc"),
   saveMuc: (list: string[]) => invoke<string[]>("save_muc", { list }),
   mucRows: (fund: Fund, name: string) => invoke<RefundRow[]>("get_muc_rows", { fund, name }),
-  report: (fund: Fund, month: string) => invoke<DayRow[]>("get_report", { fund, month }),
+  report: (fund: Fund, month: string, week: boolean) => invoke<DayRow[]>("get_report", { fund, month, week }),
   countPreview: (fund: Fund, date: string, qty: Record<string, number>) =>
     invoke<CountResult>("count_preview", { fund, date, qty }),
   listCounts: () => invoke<CashCount[]>("list_counts"),
@@ -130,7 +135,17 @@ export const api = {
   repayLoan: (amount: number) => invoke<Tx>("repay_loan", { amount }),
   deleteTx: (id: string) => invoke<void>("delete_tx", { id }),
   refund: (id: string) => invoke<Tx>("refund", { id }),
-  refundGroup: (ids: string[]) => invoke<Tx>("refund_group", { ids }),
+  refundGroup: (ids: string[], date: string) => invoke<Tx>("refund_group", { ids, date }),
+  authState: () => invoke<AuthState>("auth_state"),
+  login: (name: string, password: string) => invoke<AuthState>("login", { name, password }),
+  logout: () => invoke<AuthState>("logout"),
+  saveUser: (name: string, password: string) => invoke<AuthState>("save_user", { name, password }),
+  deleteUser: (name: string) => invoke<AuthState>("delete_user", { name }),
+  history: (txId: string | null) => invoke<HistoryRow[]>("get_history", { txId }),
+  images: (txId: string) => invoke<TxImage[]>("get_images", { txId }),
+  imageCounts: () => invoke<Record<string, number>>("image_counts"),
+  addImages: (txId: string, paths: string[]) => invoke<number>("add_images", { txId, paths }),
+  deleteImage: (id: string) => invoke<void>("delete_image", { id }),
   setWeekHoso: (fund: Fund, week: string, cat: string | null, val: boolean) => invoke<number>("set_week_hoso", { fund, week, cat, val }),
   addFund: (name: string, weekly: boolean, start: FundCfg) => invoke<FundInfo>("add_fund", { name, weekly, start }),
   saveConfig: (config: Config) => invoke<void>("save_config", { config }),

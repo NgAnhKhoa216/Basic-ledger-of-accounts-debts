@@ -1,5 +1,6 @@
 // Small display helpers shared by every screen. Formatting only, no money math.
 import type { Fund, FundInfo, Tx } from "./api";
+import { app } from "./state";
 
 /** Fund code → name. Filled from the backend at start and when a fund is added (see setFunds). */
 export const FUNDS: Record<Fund, string> = { qcs: "Quỹ cơ sở", q5: "Quỹ nóng" };
@@ -93,7 +94,9 @@ export function errText(e: unknown): string {
 
 /** Content plus "× qty" when more than one. */
 export function nd(t: Tx): string {
-  return esc(t.noidung) + (t.qty > 1 ? ' <span class="muted">× ' + t.qty + "</span>" : "");
+  const n = app.pics[t.id];
+  return esc(t.noidung) + (t.qty > 1 ? ' <span class="muted">× ' + t.qty + "</span>" : "") +
+    (n ? ' <span class="pic-mark" title="' + n + ' hình chứng từ">📷' + (n > 1 ? n : "") + "</span>" : "");
 }
 
 export function hosoTag(t: Tx): string {

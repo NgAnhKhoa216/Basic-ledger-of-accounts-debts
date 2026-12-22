@@ -120,6 +120,17 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     cũ của quỹ hằng ngày hiện ở mục mang tên Quỹ nóng. Mục Mua ngoài có chọn tuần + bảng mua ngoài, Copy hình / Lưu PNG.
     Tổng quan có nút "Trả lại quỹ mượn" khi Quỹ cơ sở và Quỹ nóng đang mượn nhau: ghi một dòng chuyển ngược lại, trả hết
     hoặc số tùy chỉnh, không quá số đang mượn (`service::repay_loan`, kiểm trong Rust, một transaction).
+17. **Giải chi theo ngày chọn, sổ theo dõi, hình, đăng nhập, lịch sử** (người dùng chốt 2026-12-23):
+    - Tick giải chi hỏi ngày tiền về (mặc định hôm nay); THU và `da_ve` ghi đúng ngày đó, không được trước khoản chi cuối.
+    - Tab "Sổ theo dõi ngày / tuần": mỗi ngày (hoặc tuần thứ Hai–Chủ nhật) có đầu kỳ, thu, chi, cuối kỳ và nội dung từng khoản
+      (`calc::fund_month` trả thêm `items`, `calc::by_week` gom tuần). Mặc định ẩn ngày không phát sinh.
+    - Mọi mục giải chi (không chỉ Mua ngoài) có bảng theo tuần với Copy hình / Lưu PNG.
+    - Hình chứng từ: bảng `tx_images` (BLOB, ≤ 8 MB, jpg/png/webp/gif/bmp), thêm khi lưu giao dịch (cùng transaction), xóa
+      riêng; xóa giao dịch xóa luôn hình. Sao lưu JSON có `hinh` (base64); khôi phục chỉ thêm hình còn thiếu.
+    - Đăng nhập: bảng `users` (sha256 lặp 20.000 lần có salt). Chưa có tài khoản thì app mở như cũ; có tài khoản thì Rust từ
+      chối mọi lệnh dữ liệu cho tới khi đăng nhập. Tài khoản không nằm trong file sao lưu.
+    - Lịch sử: bảng `history` ghi bằng trigger SQLite trên `transactions` và `tx_images` (thêm, sửa, xóa, kèm trước/sau dạng
+      JSON và người đăng nhập trong `app_session`), nên khôi phục, nhập Excel, giải chi đều được ghi. Schema v4.
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.

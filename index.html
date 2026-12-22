@@ -6,6 +6,19 @@
 <title>Sổ quỹ cơ sở</title>
 </head>
 <body>
+<!-- Login: shown only once an account exists (Settings > Tài khoản). -->
+<main class="chooser" id="loginScreen" hidden>
+  <div class="chooser-box login-box">
+    <h1>Đăng nhập</h1>
+    <p class="muted">Mỗi thao tác thêm, sửa, xóa được ghi lại theo người đăng nhập.</p>
+    <div class="card" style="margin-top:22px;text-align:left">
+      <label class="field"><span>Tài khoản</span><select id="loginName"></select></label>
+      <label class="field" style="margin-top:10px"><span>Mật khẩu</span><input type="password" id="loginPw" autocomplete="current-password"></label>
+      <div class="err" id="loginErr" style="margin-top:8px"></div>
+      <button class="btn primary" type="button" id="btnLogin" style="margin-top:12px;width:100%">Đăng nhập</button>
+    </div>
+  </div>
+</main>
 <!-- Start screen: pick the fund to work on. "Đổi quỹ" in the header comes back here. -->
 <main class="chooser" id="chooser">
   <div class="chooser-box">
@@ -13,6 +26,7 @@
     <p class="muted">Mỗi quỹ là một dòng tiền riêng. Chọn quỹ để vào sổ của quỹ đó.</p>
     <div class="chooser-grid" id="pickGrid"></div>
     <p class="small muted" id="pickHint">Số trên góc thẻ là số khoản cần theo dõi của quỹ đó.</p>
+    <p class="small" id="whoLine" hidden><span id="whoName"></span> · <button class="btn ghost small" type="button" data-logout="1">Đăng xuất</button></p>
   </div>
 </main>
 <div class="shell" id="shell" hidden>
@@ -40,8 +54,10 @@
     </div>
     <div class="lane">
       <div class="lane-name">Chung</div>
+      <button class="tab" role="tab" data-tab="theodoi" aria-selected="false">Sổ theo dõi ngày / tuần</button>
       <button class="tab" role="tab" data-tab="kiem" aria-selected="false">Kiểm quỹ</button>
-      <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Số dư đầu và danh mục</button>
+      <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Cài đặt và tài khoản</button>
+      <button class="tab" role="tab" data-tab="lichsu" aria-selected="false">Lịch sử sửa chữa</button>
       <button class="tab" role="tab" data-tab="dulieu" aria-selected="false">Dữ liệu</button>
     </div>
   </nav>
@@ -51,6 +67,7 @@
     <h1 id="pageTitle">Tổng quan</h1>
     <div class="row">
       <span class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">Đang mở dữ liệu…</span></span>
+      <button class="btn ghost" id="btnLogout" type="button" data-logout="1" hidden></button>
       <button class="btn" id="btnSwitch" type="button">Đổi quỹ</button>
       <button class="btn" id="btnExport" type="button" title="Sổ của quỹ đang làm việc, từ ngày bắt đầu theo dõi">Xuất Excel</button>
       <button class="btn primary" id="btnNew" type="button">+ Ghi giao dịch</button>
@@ -120,24 +137,6 @@
         <div class="small muted" id="dataMsg" style="margin-top:10px;white-space:pre-line"></div>
         <div class="small muted" style="margin-top:10px">File dữ liệu: <span class="path" id="dbPath"></span></div>
       </div>
-      <div class="card">
-        <div class="label">Báo cáo theo tháng</div>
-        <p class="small muted" style="margin:6px 0 12px" id="repNote">Số dư từng ngày trong tháng của quỹ đang làm việc. “Xuất Excel” ghi từng khoản thu chi với tồn đầu, tồn cuối.</p>
-        <div class="row" style="align-items:flex-end">
-          <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="repMonth"></label>
-          <button class="btn primary" type="button" id="btnRepXlsx">Xuất Excel</button>
-        </div>
-        <div class="small" id="repSummary" style="margin-top:12px"></div>
-      </div>
-    </div>
-    <div class="table-wrap" style="margin-top:12px">
-      <table style="min-width:720px">
-        <thead><tr>
-          <th>Ngày</th>
-          <th class="r">Đầu ngày</th><th class="r">Thu</th><th class="r">Chi</th><th class="r">Cuối ngày</th>
-        </tr></thead>
-        <tbody id="repBody"></tbody>
-      </table>
     </div>
   </section>
 
@@ -157,7 +156,7 @@
         <tbody id="mucBody"></tbody>
       </table>
     </div>
-    <p class="small muted" style="margin-top:10px">Khoản chi có danh mục bắt đầu bằng tên mục thì vào mục đó, các khoản còn lại vào mục mang tên quỹ. Mỗi tuần mỗi mục giải chi một lần: khi tiền về, tick “Giải chi” ở dòng tuần. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, ngày hôm nay; muốn sửa ngày, mở dòng THU trong sổ.</p>
+    <p class="small muted" style="margin-top:10px">Khoản chi có danh mục bắt đầu bằng tên mục thì vào mục đó, các khoản còn lại vào mục mang tên quỹ. Mỗi tuần mỗi mục giải chi một lần: khi tiền về, tick “Giải chi” ở dòng tuần. App hỏi ngày tiền về và ghi một dòng THU bằng tổng khoản đó vào sổ quỹ đúng ngày đó.</p>
   </section>
 
   <!-- COUNT -->
@@ -194,11 +193,50 @@
     </div>
   </section>
 
+  <!-- SỔ THEO DÕI: thu chi theo ngày hoặc tuần, có nội dung từng khoản -->
+  <section class="panel" id="p-theodoi" role="tabpanel" hidden>
+    <div class="card">
+      <div class="row spread" style="align-items:flex-end">
+        <div class="row" style="align-items:flex-end">
+          <label class="field" style="flex:0 1 170px"><span>Tháng</span><input type="month" id="repMonth"></label>
+          <div class="seg" id="repBy" role="group" aria-label="Gom theo">
+            <button type="button" data-by="day" aria-pressed="true">Theo ngày</button>
+            <button type="button" data-by="week" aria-pressed="false">Theo tuần</button>
+          </div>
+          <label class="check"><input type="checkbox" id="repAll"> Hiện cả ngày không phát sinh</label>
+        </div>
+        <button class="btn primary" type="button" id="btnRepXlsx">Xuất Excel</button>
+      </div>
+      <div class="small" id="repSummary" style="margin-top:12px"></div>
+    </div>
+    <div class="table-wrap" style="margin-top:12px">
+      <table style="min-width:760px">
+        <thead><tr><th id="repHeadDate">Ngày</th><th>Nội dung</th><th class="r">Đầu kỳ</th><th class="r">Thu</th><th class="r">Chi</th><th class="r">Cuối kỳ</th></tr></thead>
+        <tbody id="repBody"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- LỊCH SỬ SỬA CHỮA -->
+  <section class="panel" id="p-lichsu" role="tabpanel" hidden>
+    <div class="card">
+      <h2 style="font-size:15px">Lịch sử sửa chữa</h2>
+      <div class="small muted" style="margin-top:6px" id="histSummary"></div>
+    </div>
+    <div class="table-wrap">
+      <table style="min-width:760px">
+        <thead><tr><th>Lúc</th><th>Người</th><th>Thao tác</th><th>Giao dịch</th><th>Thay đổi</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
+  </section>
+
   <!-- SETTINGS -->
   <section class="panel" id="p-caidat" role="tabpanel" hidden>
     <div class="grid2">
       <div class="card" id="cfgCard"></div>
       <div class="card" id="catCard"></div>
+      <div class="card" id="accCard"></div>
     </div>
     <p class="small muted" style="margin-top:12px">Số dư đầu là số tiền có tại ngày bắt đầu theo dõi. Giao dịch trước ngày này không được tính vào số dư.</p>
   </section>
@@ -239,6 +277,13 @@
     </div>
     <label class="check" id="eDoneWrap" style="margin-top:12px"><input type="checkbox" id="eDone"> Đã làm hồ sơ chứng từ</label>
     <label class="check" id="eChoWrap" hidden><input type="checkbox" id="eCho"> Chờ giải chi (tiền chưa về)</label>
+    <div class="field" style="margin-top:12px"><span>Hình chứng từ (nếu có)</span>
+      <div class="pics" id="ePics"></div>
+      <div class="row" style="margin-top:6px">
+        <button class="btn small" type="button" id="ePicAdd">+ Thêm hình</button>
+        <button class="btn ghost small" type="button" id="eHist" hidden>Lịch sử sửa</button>
+      </div>
+    </div>
     <div class="err" id="eErr" style="margin-top:8px"></div>
     <div class="sheet-foot">
       <button class="btn danger" type="button" id="eDelete" hidden>Xóa</button>
@@ -248,6 +293,11 @@
       </div>
     </div>
   </div>
+</div>
+
+<!-- Picture viewer -->
+<div class="scrim" id="picScrim" hidden>
+  <figure class="pic-view"><img id="picBig" alt=""><figcaption class="small" id="picCap"></figcaption></figure>
 </div>
 
 <div class="toast" id="toast" hidden role="status" aria-live="polite"></div>

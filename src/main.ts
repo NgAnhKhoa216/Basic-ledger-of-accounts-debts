@@ -5,6 +5,7 @@ import "@fontsource/be-vietnam-pro/600.css";
 import "@fontsource/be-vietnam-pro/700.css";
 import "./styles.css";
 import { api, type Fund, type Tx, type Week } from "./api";
+import { ensureLogin, logout, renderAccounts, renderHistory, wireAuth } from "./auth";
 import { renderCount, wireCount } from "./count";
 import { confirmDialog, exportSo, renderReport, wireData } from "./data";
 import { fillCategories, openEntry, setEntryType, wireEntry } from "./entry";
@@ -16,7 +17,7 @@ import {
 } from "./util";
 import { addMuc, deleteMuc, maTable, onMaClick, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
 
-const TABS = ["tongquan", "so", "tuan", "muc", "dulieu", "kiem", "caidat"];
+const TABS = ["tongquan", "so", "tuan", "muc", "theodoi", "lichsu", "dulieu", "kiem", "caidat"];
 
 // ---------- tổng quan ----------
 
@@ -224,6 +225,7 @@ async function renderLedgerWeeks(): Promise<void> {
 
 async function renderTab(name: string): Promise<void> {
   shown.clear();
+  app.pics = await api.imageCounts();
   if (name === "tongquan") await renderOverview();
   if (name === "so") await renderLedger();
   if (name === "tuan") await renderTuan();
@@ -232,9 +234,11 @@ async function renderTab(name: string): Promise<void> {
     await renderMucTree();
     markTabs();
   }
-  if (name === "dulieu") await renderReport();
+  if (name === "theodoi") await renderReport();
+  if (name === "dulieu") $("dbPath").textContent = app.dbPath;
+  if (name === "lichsu") await renderHistory();
   if (name === "kiem") await renderCount();
-  if (name === "caidat") renderSettings();
+  if (name === "caidat") { renderSettings(); renderAccounts(); }
 }
 
 /** Highlight the sidebar item for the open screen. "Sổ" appears in both fund lanes; only one lane shows. */
@@ -320,18 +324,26 @@ function wire(): void {
     onRowClick(e);
   });
   $("recent").addEventListener("click", onRowClick);
+  $("repBody").addEventListener("click", onRowClick);
   $("remindCard").addEventListener("click", onRowClick);
   wireEntry();
   wireWeeks(onRowClick);
   wireData();
   wireCount();
   wireSettings();
+  wireAuth(() => void logout().then(start2));
 }
 
 async function start(): Promise<void> {
   wire();
   app.refresh = () => safe(renderTab(app.tab));
+  await start2();
+}
+
+/** Log in if needed, read the data, then show the fund chooser. Run again after "Đăng xuất". */
+async function start2(): Promise<void> {
   try {
+    await ensureLogin();
     const info = await api.appInfo();
     app.today = info.today;
     app.dbPath = info.dbPath;

@@ -146,6 +146,13 @@ fn daily_report_balances() {
     // Day before the start date shows the opening balance, like the HTML.
     assert_eq!(r[0].end, Some(1_000));
     assert_eq!(month_days("2028-02").len(), 29);
+    assert_eq!(r[1].items.iter().map(|x| x.e).collect::<Vec<_>>(), vec![100, -30]);
+    // March 2026: Sun 1, then Mon 2 - Sun 8, …, Mon 30 - Tue 31.
+    let w = by_week(r);
+    assert_eq!(w.len(), 6);
+    assert_eq!((w[1].date.as_str(), w[1].to.as_str()), ("2026-03-02", "2026-03-08"));
+    assert_eq!((w[1].start, w[1].thu, w[1].chi, w[1].end, w[1].items.len()), (Some(1_000), 100, 100, Some(1_000), 3));
+    assert_eq!(w[5].to, "2026-03-31");
 }
 
 #[test]

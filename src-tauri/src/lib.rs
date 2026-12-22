@@ -36,8 +36,17 @@ fn now_ms() -> i64 {
     chrono::Utc::now().timestamp_millis()
 }
 
-fn lock<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+fn lock_raw<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
     s.conn.lock().map_err(|_| "Cơ sở dữ liệu đang bận, thử lại.".to_string())
+}
+
+/// The database for every data command: once an account exists, only after a login.
+fn lock<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+    let conn = lock_raw(s)?;
+    if db::session_user(&conn)?.is_empty() && !db::list_users(&conn)?.is_empty() {
+        return Err("Cần đăng nhập trước.".into());
+    }
+    Ok(conn)
 }
 
 fn load(conn: &Connection) -> R<(Vec<Tx>, Config)> {
@@ -125,12 +134,13 @@ fn get_muc_rows(state: State<AppState>, fund: Fund, name: String) -> R<Vec<calc:
 }
 
 #[tauri::command]
-fn get_report(state: State<AppState>, fund: Fund, month: String) -> R<Vec<calc::DayRow>> {
+fn get_report(state: State<AppState>, fund: Fund, month: String, week: bool) -> R<Vec<calc::DayRow>> {
     if !valid_month(&month) {
         return Err("Chọn tháng.".into());
     }
     let (txs, cfg) = load(&*lock(&state)?)?;
-    Ok(calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month)))
+    let days = calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month));
+    Ok(if week { calc::by_week(days) } else { days })
 }
 
 #[tauri::command]
@@ -169,7 +179,7 @@ fn refund(state: State<AppState>, id: String) -> R<Tx> {
 
 /// Giải chi one group ("Mua ngoài ngày 15/12 - 20/12" or "Quỹ nóng ngày …") with a single THU.
 #[tauri::command]
-fn refund_group(state: State<AppState>, ids: Vec<String>) -> R<Tx> {
+fn refund_group(state: State<AppState>, ids: Vec<String>, date: String) -> R<Tx> {
     let mut conn = lock(&state)?;
     let txs = db::all_tx(&conn)?;
     let items: Vec<&Tx> = ids.iter().filter_map(|id| txs.iter().find(|t| &t.id == id)).collect();
@@ -180,7 +190,7 @@ fn refund_group(state: State<AppState>, ids: Vec<String>) -> R<Tx> {
     let noidung = format!("Giải chi {}", calc::group_label(&name, &items));
     let ghichu = format!("Hoàn {} khoản chi", ids.len());
     let now = now_ms();
-    db::refund_many(&mut conn, &ids, &noidung, &ghichu, &today_iso(), &service::new_id(now), now)
+    db::refund_many(&mut conn, &ids, &noidung, &ghichu, &date, &service::new_id(now), now)
 }
 
 /// Tick "Đã làm hồ sơ" for a whole week (cat = None) or one category of it.
@@ -278,6 +288,97 @@ fn restore_apply(state: State<AppState>, path: String) -> R<RestoreResult> {
     Ok(RestoreResult { written, safety_copy: copy.display().to_string() })
 }
 
+// ---------- đăng nhập, lịch sử, hình ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthState {
+    /// Accounts exist, so the app asks for a login.
+    login_on: bool,
+    /// Who is logged in ("" for nobody).
+    user: String,
+    users: Vec<String>,
+}
+
+fn auth_of(conn: &Connection) -> R<AuthState> {
+    let users = db::list_users(conn)?;
+    Ok(AuthState { login_on: !users.is_empty(), user: db::session_user(conn)?, users })
+}
+
+#[tauri::command]
+fn auth_state(state: State<AppState>) -> R<AuthState> {
+    auth_of(&*lock_raw(&state)?)
+}
+
+#[tauri::command]
+fn login(state: State<AppState>, name: String, password: String) -> R<AuthState> {
+    let conn = lock_raw(&state)?;
+    let user = db::check_login(&conn, &name, &password)?.ok_or("Sai tên đăng nhập hoặc mật khẩu.")?;
+    db::set_session_user(&conn, &user)?;
+    auth_of(&conn)
+}
+
+#[tauri::command]
+fn logout(state: State<AppState>) -> R<AuthState> {
+    let conn = lock_raw(&state)?;
+    db::set_session_user(&conn, "")?;
+    auth_of(&conn)
+}
+
+/// Add an account or change its password. The first account turns the login on and is logged in.
+#[tauri::command]
+fn save_user(state: State<AppState>, name: String, password: String) -> R<AuthState> {
+    let conn = lock(&state)?;
+    db::put_user(&conn, &name, &password, &service::new_id(now_ms()), now_ms())?;
+    if db::session_user(&conn)?.is_empty() {
+        db::set_session_user(&conn, name.trim())?;
+    }
+    auth_of(&conn)
+}
+
+/// Remove an account. Removing the last one turns the login off.
+#[tauri::command]
+fn delete_user(state: State<AppState>, name: String) -> R<AuthState> {
+    let conn = lock(&state)?;
+    db::delete_user(&conn, &name)?;
+    if db::list_users(&conn)?.is_empty() {
+        db::set_session_user(&conn, "")?;
+    }
+    auth_of(&conn)
+}
+
+#[tauri::command]
+fn get_history(state: State<AppState>, tx_id: Option<String>) -> R<Vec<db::HistoryRow>> {
+    db::list_history(&*lock(&state)?, tx_id.as_deref(), 500)
+}
+
+#[tauri::command]
+fn get_images(state: State<AppState>, tx_id: String) -> R<Vec<db::TxImage>> {
+    db::images(&*lock(&state)?, Some(&tx_id))
+}
+
+#[tauri::command]
+fn image_counts(state: State<AppState>) -> R<BTreeMap<String, i64>> {
+    db::image_counts(&*lock(&state)?)
+}
+
+#[tauri::command]
+fn add_images(state: State<AppState>, tx_id: String, paths: Vec<String>) -> R<usize> {
+    let mut conn = lock(&state)?;
+    db::get_tx(&conn, &tx_id)?.ok_or("Giao dịch này không còn nữa.")?;
+    let tx = db::begin(&mut conn)?;
+    for p in &paths {
+        db::put_image(&tx, &service::read_image(p, &tx_id, now_ms())?)?;
+    }
+    db::commit(tx)?;
+    Ok(paths.len())
+}
+
+#[tauri::command]
+fn delete_image(state: State<AppState>, id: String) -> R<()> {
+    db::delete_image(&*lock(&state)?, &id)
+}
+
 #[tauri::command]
 fn save_png(path: String, data: Vec<u8>) -> R<()> {
     if !data.starts_with(b"\x89PNG") {
@@ -326,6 +427,16 @@ pub fn run() {
             restore_preview,
             restore_apply,
             save_png,
+            auth_state,
+            login,
+            logout,
+            save_user,
+            delete_user,
+            get_history,
+            get_images,
+            image_counts,
+            add_images,
+            delete_image,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được ứng dụng");

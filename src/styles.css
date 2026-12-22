@@ -292,3 +292,18 @@ body { padding-left: 24px; padding-right: 24px; }
 .btn.small { min-height: 30px; padding: 4px 10px; }
 .weekrow td { background: var(--surface-2); }
 .path { font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
+
+/* Hình chứng từ */
+.pics { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.pic { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+.pic-img { padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); cursor: zoom-in; overflow: hidden; }
+.pic-img img { display: block; width: 84px; height: 84px; object-fit: cover; }
+.pic-x { position: absolute; top: -6px; right: -6px; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-size: 11px; line-height: 1; }
+.pic-new { border: 1px dashed var(--line); border-radius: 8px; padding: 6px 26px 6px 10px; font-size: 13px; }
+.pic-new .pic-x { top: 50%; right: 4px; transform: translateY(-50%); }
+.pic-mark { font-size: 12px; white-space: nowrap; }
+.pic-view { margin: 0; max-width: 92vw; max-height: 92vh; display: grid; gap: 8px; justify-items: center; cursor: zoom-out; }
+.pic-view img { max-width: 92vw; max-height: 86vh; object-fit: contain; border-radius: 8px; background: #fff; }
+.pic-view figcaption { color: #fff; }
+.login-box { width: min(420px, 100%); }
+#picScrim { align-items: center; z-index: 70; }
