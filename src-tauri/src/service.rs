@@ -240,3 +240,39 @@ pub fn add_fund(conn: &mut Connection, name: &str, weekly: bool, start: &FundCfg
     Fund::register(&info);
     Ok(info)
 }
+
+/// "Trả lại quỹ mượn": a transfer from the borrowing fund back to the lender, at most what is still owed.
+/// Owed is calc::net_loan over every row, read inside the same transaction as the insert.
+pub fn repay_loan(conn: &mut Connection, amount: i64, today: &str, now_ms: i64) -> Result<Tx> {
+    let tx = db::begin(conn)?;
+    let owed = calc::net_loan(&db::all_tx(&tx)?);
+    if owed == 0 {
+        return Err("Không có khoản mượn nào giữa Quỹ cơ sở và Quỹ nóng.".into());
+    }
+    if amount <= 0 || amount > owed.abs() {
+        return Err(format!("Số tiền trả phải từ 1 đến {} đồng.", owed.abs()));
+    }
+    // Positive owed: Quỹ cơ sở borrowed from Quỹ nóng, so it pays Quỹ nóng back.
+    let (from, to) = if owed > 0 { (Fund::Qcs, Fund::Q5) } else { (Fund::Q5, Fund::Qcs) };
+    let input = TxInput {
+        id: None,
+        date: today.to_string(),
+        kind: TxType::Chuyen,
+        fund: None,
+        from: Some(from),
+        to: Some(to),
+        qty: 1,
+        dvt: String::new(),
+        dongia: amount,
+        noidung: if amount == owed.abs() { "Trả hết quỹ mượn".into() } else { "Trả lại quỹ mượn".into() },
+        danhmuc: String::new(),
+        nguoigd: String::new(),
+        ghichu: String::new(),
+        hoso: false,
+        cho: false,
+    };
+    let t = build_tx(&input, None, today, now_ms, new_id(now_ms))?;
+    db::put_tx(&tx, &t)?;
+    db::commit(tx)?;
+    Ok(t)
+}

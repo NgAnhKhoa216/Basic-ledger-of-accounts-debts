@@ -12,11 +12,11 @@ import { renderSettings, wireSettings } from "./settings";
 import { app } from "./state";
 import {
   $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, groupName, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
-  shown, signed, statusTag, stepper, toast,
+  shown, signed, statusTag, toast,
 } from "./util";
-import { addMuc, deleteMuc, maTable, onMaClick, renderCho, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
+import { addMuc, deleteMuc, maTable, onMaClick, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
 
-const TABS = ["tongquan", "so", "chott", "tuan", "muc", "dulieu", "kiem", "caidat"];
+const TABS = ["tongquan", "so", "tuan", "muc", "dulieu", "kiem", "caidat"];
 
 // ---------- tổng quan ----------
 
@@ -53,7 +53,9 @@ async function renderOverview(): Promise<void> {
   if (loanNote) {
     const div = document.createElement("div");
     div.id = "loanNote";
-    div.innerHTML = '<div class="note" style="margin-top:14px">' + loanNote + '<b class="num">' + money(Math.abs(o.netLoan)) + "</b></div>";
+    div.innerHTML = '<div class="note row spread" style="margin-top:14px"><span>' + loanNote + '<b class="num">' + money(Math.abs(o.netLoan)) + "</b></span>" +
+      '<button class="btn small" type="button">Trả lại quỹ mượn</button></div>';
+    div.querySelector("button")!.addEventListener("click", () => void repayLoan(Math.abs(o.netLoan)));
     $("fundCards").after(div);
   }
 
@@ -81,6 +83,25 @@ async function renderOverview(): Promise<void> {
         "<td>" + nd(t) + '<div class="small muted">' + esc(t.fund ? FUNDS[t.fund] : "") + " · " + dmy(t.date) + "</div></td>" +
         '<td class="r out">' + money(t.amount) + '</td><td class="r">' + r.days + " ngày</td></tr>";
     }).join("") + "</tbody></table></div>";
+}
+
+/** Trả lại quỹ mượn: all of it, or the amount typed. Rust checks it is not more than what is owed. */
+async function repayLoan(owed: number): Promise<void> {
+  const asked = confirmDialog("Trả lại quỹ mượn",
+    '<label class="field"><span>Số tiền trả (đ)</span><input type="number" id="rlAmount" inputmode="numeric" min="1" step="1000" value="' + owed + '"></label>' +
+    '<div class="row spread" style="margin-top:8px"><span class="small muted">Đang mượn ' + money(owed) + '. Để nguyên là trả hết.</span>' +
+    '<button class="btn small" type="button" id="rlAll">Trả hết</button></div>', "Trả");
+  // The dialog body is drawn by now; the Trả hết button goes away with it, so its listener needs no removal.
+  $("rlAll").addEventListener("click", () => { $<HTMLInputElement>("rlAmount").value = String(owed); });
+  if (!(await asked)) return;
+  const amount = Math.round(Number($<HTMLInputElement>("rlAmount").value));
+  try {
+    const t = await api.repayLoan(amount);
+    toast("Đã ghi " + t.noidung.toLowerCase() + " " + money(t.amount) + ": " + FUNDS[t.from!] + " → " + FUNDS[t.to!]);
+  } catch (e) {
+    toast(errText(e));
+  }
+  await app.refresh();
 }
 
 // ---------- sổ quỹ ----------
@@ -118,7 +139,7 @@ async function renderLedger(): Promise<void> {
   $("ledgerBody").innerHTML = l.rows.map(({ t, e, sub, steps, waiting }) =>
     '<tr data-id="' + esc(remember(t)) + '"' + (steps.length && !t.hoso ? ' class="pending"' : "") + ">" +
     '<td class="num">' + dmy(t.date) + "</td>" +
-    "<td>" + nd(t) + '<div class="small muted">' + esc(sub) + "</div>" + stepper(steps) + "</td>" +
+    "<td>" + nd(t) + '<div class="small muted">' + esc(sub) + "</div></td>" +
     '<td class="r in">' + (e > 0 ? money(e) : "") + "</td>" +
     '<td class="r out">' + (e < 0 ? money(-e) : "") + "</td>" +
     '<td class="r ' + (e >= 0 ? "in" : "out") + '"><b>' + signed(e) + "</b></td>" +
@@ -205,7 +226,6 @@ async function renderTab(name: string): Promise<void> {
   shown.clear();
   if (name === "tongquan") await renderOverview();
   if (name === "so") await renderLedger();
-  if (name === "chott") await renderCho();
   if (name === "tuan") await renderTuan();
   if (name === "muc") await renderMuc();
   if (isWeekly(app.mode)) {

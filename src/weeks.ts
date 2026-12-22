@@ -1,39 +1,24 @@
-// Weekly-fund screens: Chờ giải chi, Hồ sơ theo tuần, Quản lý mục, and the Mua ngoài table (with PNG copy/save).
+// Weekly-fund screens: Hồ sơ theo tuần, Quản lý mục (with giải chi), and the Mua ngoài table (with PNG copy/save).
 import { save } from "@tauri-apps/plugin-dialog";
 import { api, type RefundGroup, type Tx, type Week, type WeekItem } from "./api";
 import { confirmDialog } from "./data";
 import { fillCategories } from "./entry";
 import { resetCatDraft } from "./settings";
 import { app } from "./state";
-import { $, dmy, errText, esc, FUNDS, isWeekly, MA_CS, money, nd, remember, stepper, toast } from "./util";
+import { $, dmy, errText, esc, FUNDS, groupName, hosoTag, isWeekly, MA_CS, money, nd, remember, toast } from "./util";
 
-// ---------- chờ giải chi ----------
+// ---------- giải chi (inside a mục) ----------
 
-export async function renderCho(): Promise<void> {
-  // This fund's groups. Old "chờ giải chi" rows of a daily fund stay with Quỹ nóng, as before.
-  const groups = (await api.refunds()).filter((g) => g.fund === app.mode || (app.mode === "q5" && !isWeekly(g.fund)));
-  const total = groups.reduce((s, g) => s + g.total, 0);
-  const count = groups.reduce((s, g) => s + g.rows.length, 0);
-  $("choSummary").textContent = groups.length
-    ? groups.length + " khoản giải chi (" + count + " dòng chi) · tổng " + money(total) + " đang chờ"
-    : "Không có khoản nào đang chờ giải chi.";
-  $("choBody").innerHTML = groups.length ? groupRows(groups, true)
-    : '<tr><td colspan="6"><div class="empty"><strong>Không có khoản chờ</strong>Mỗi khoản chi của quỹ này sẽ hiện ở đây cho đến khi giải chi.</div></td></tr>';
-  shownGroups = groups;
-}
-
-/** Rows of giải chi groups, each with its "Giải chi" tick. withFund adds the Quỹ column (Chờ giải chi screen). */
-function groupRows(groups: RefundGroup[], withFund: boolean): string {
+/** Rows of giải chi groups, each with its "Giải chi" tick. The group line already names the mục, so rows show only what differs. */
+function groupRows(groups: RefundGroup[]): string {
   return groups.map((g, gi) =>
-    '<tr class="weekrow"><td colspan="' + (withFund ? 3 : 2) + '"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
+    '<tr class="weekrow"><td colspan="2"><b>' + esc(g.label) + '</b> <span class="small muted">· ' + g.rows.length + " dòng chi" +
     (g.fund && g.fund !== app.mode ? " · " + esc(FUNDS[g.fund]) : "") + "</span></td>" +
     '<td class="r"><b>' + money(g.total) + "</b></td><td></td>" +
     '<td><label class="check"><input type="checkbox" class="cho-tick" data-group="' + gi + '"> Giải chi</label></td></tr>' +
-    g.rows.map(({ t, steps }) =>
-      '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + "</td>" +
-      (withFund ? '<td class="small">' + esc(t.fund ? FUNDS[t.fund] : "") + "</td>" : "") + "<td>" + nd(t) +
-      (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
-      '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td></td></tr>").join("")
+    g.rows.map(({ t }) =>
+      '<tr data-id="' + esc(remember(t)) + '"><td class="num" style="padding-left:22px">' + dmy(t.date) + "</td><td>" + nd(t) + "</td>" +
+      '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td>" + hosoTag(t) + "</td></tr>").join("")
   ).join("");
 }
 
@@ -208,10 +193,10 @@ export async function renderMucTree(): Promise<void> {
 export async function renderMuc(): Promise<void> {
   const name = app.mucName;
   const own = name === FUNDS[app.mode!];
-  $("mucTitle").textContent = name;
   $("btnMucDel").hidden = own;
   const [rows, all] = await Promise.all([api.mucRows(app.mode!, name), api.refunds()]);
-  const groups = all.filter((g) => g.fund === app.mode && g.name === name);
+  // Old "chờ giải chi" rows of a daily fund (before Quỹ cơ sở stopped waiting) stay payable under Quỹ nóng's own mục.
+  const groups = all.filter((g) => (g.fund === app.mode && g.name === name) || (own && app.mode === "q5" && !isWeekly(g.fund)));
   const state = (t: Tx): MucFilter => (t.daVe ? "done" : !t.hoso ? "hoso" : "cho");
   const count: Record<MucFilter, number> = {
     all: rows.length,
@@ -224,24 +209,45 @@ export async function renderMuc(): Promise<void> {
   $("mucSummary").textContent = groups.length
     ? groups.length + " khoản giải chi đang chờ · tổng " + money(groups.reduce((s, g) => s + g.total, 0))
     : "Không có khoản nào đang chờ giải chi.";
-  const flat = (list: typeof rows, empty: string) => list.length ? list.map(({ t, steps }) =>
-    '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) +
-    (t.danhmuc ? '<div class="small muted">' + esc(t.danhmuc) + "</div>" : "") + stepper(steps) + "</td>" +
+  const flat = (list: typeof rows, empty: string) => list.length ? list.map(({ t }) =>
+    '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) + "</td>" +
     '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td>" +
-    (t.daVe ? '<span class="tag" style="color:var(--in)">✓ ' + dmy(t.daVe) + "</span>" : "") + "</td></tr>").join("")
+    (t.daVe ? '<span class="tag" style="color:var(--in)">✓ Đã giải chi ' + dmy(t.daVe) + "</span>" : hosoTag(t)) + "</td></tr>").join("")
     : '<tr><td colspan="5"><div class="empty"><strong>Không có khoản nào</strong>' + empty + "</div></td></tr>";
   const done = rows.filter((r) => r.t.daVe);
   let html = "";
   if (mucFilter === "hoso") html = flat(rows.filter((r) => state(r.t) === "hoso"), "Mọi khoản chi của mục này đã làm hồ sơ.");
   else if (mucFilter === "done") html = flat(done, "Chưa có khoản nào đã giải chi.");
   else {
-    html = groups.length ? groupRows(groups, false) : flat([], "Không có khoản nào đang chờ giải chi.");
+    html = groups.length ? groupRows(groups) : flat([], "Không có khoản nào đang chờ giải chi.");
     if (mucFilter === "all" && done.length) {
       html += '<tr class="weekrow"><td colspan="5"><b>Đã giải chi</b> <span class="small muted">· ' + done.length + " dòng</span></td></tr>" + flat(done, "");
     }
   }
   $("mucBody").innerHTML = html;
   shownGroups = groups;
+  await renderMucMa(name);
+}
+
+let maWeek = "";
+
+/** Mua ngoài mục: pick a week, see its goods table, copy or save it as a picture (same table as in Sổ theo tuần). */
+async function renderMucMa(name: string): Promise<void> {
+  const box = $("mucMa");
+  box.hidden = !name.toLowerCase().startsWith("mua ngoài");
+  if (box.hidden) return;
+  const weeks = (await api.weeks(app.mode!)).weeks
+    .map((w) => ({ w, items: w.items.filter((x) => x.t.type === "chi" && groupName(x.t, app.muc) === name).map((x) => x.t) }))
+    .filter((x) => x.items.length);
+  if (!weeks.length) {
+    box.innerHTML = '<div class="empty"><strong>Chưa có khoản mua ngoài nào</strong>Ghi chi với danh mục “' + esc(name) + "” để có bảng theo tuần.</div>";
+    return;
+  }
+  const cur = weeks.find((x) => x.w.key === maWeek) || weeks[0];
+  maWeek = cur.w.key;
+  box.innerHTML = '<label class="field" style="max-width:320px"><span>Tuần</span><select id="mucMaWeek">' +
+    weeks.map((x) => '<option value="' + esc(x.w.key) + '"' + (x === cur ? " selected" : "") + ">" + esc(x.w.range) + "</option>").join("") +
+    '</select></label><div style="margin-top:14px">' + maTable(cur.w.key, cur.w.range, cur.items) + "</div>";
 }
 
 /** Ask for a name and add the mục. A category with that name is added too, so the entry form can pick it. */
@@ -400,10 +406,6 @@ async function saveMuaNgoaiImage(d: MaData): Promise<void> {
 }
 
 export function wireWeeks(onRowClick: (e: Event) => void): void {
-  $("choBody").addEventListener("change", (e) => void onTick(e));
-  $("choBody").addEventListener("click", (e) => {
-    if (!(e.target as HTMLElement).closest("label")) onRowClick(e);
-  });
   $("tuanList").addEventListener("click", (e) => {
     if (!onTuanClick(e) && !(e.target as HTMLElement).closest("label")) onRowClick(e);
   });
@@ -411,6 +413,15 @@ export function wireWeeks(onRowClick: (e: Event) => void): void {
   $("mucBody").addEventListener("change", (e) => void onTick(e));
   $("mucBody").addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest("label")) onRowClick(e);
+  });
+  $("mucMa").addEventListener("click", (e) => {
+    if (!onMaClick(e)) onRowClick(e);
+  });
+  $("mucMa").addEventListener("change", (e) => {
+    const sel = e.target as HTMLSelectElement;
+    if (sel.id !== "mucMaWeek") return;
+    maWeek = sel.value;
+    void renderMuc();
   });
   $("mucChips").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-f]");

@@ -1,5 +1,5 @@
 // Small display helpers shared by every screen. Formatting only, no money math.
-import type { Fund, FundInfo, Step, Tx } from "./api";
+import type { Fund, FundInfo, Tx } from "./api";
 
 /** Fund code → name. Filled from the backend at start and when a fund is added (see setFunds). */
 export const FUNDS: Record<Fund, string> = { qcs: "Quỹ cơ sở", q5: "Quỹ nóng" };
@@ -109,22 +109,6 @@ export function waitTag(waiting: boolean): string {
 /** Status column of the ledger. The HTML called a missing statusTag(); this is what it was meant to show. */
 export function statusTag(t: Tx, waiting: boolean): string {
   return (t.type === "chi" ? hosoTag(t) : "") + waitTag(waiting);
-}
-
-/** Phát sinh → làm chứng từ → công ty chi, as computed by the backend. */
-export function stepper(steps: Step[]): string {
-  if (!steps.length) return "";
-  return '<div style="display:flex;align-items:flex-start;gap:6px;margin-top:8px;font-size:12px">' +
-    steps.map((s, i) => {
-      const dot = s.on ? "var(--in)" : s.bad ? "var(--out)" : "var(--line)";
-      const seg = i < steps.length - 1
-        ? '<div style="flex:1 1 12px;height:2px;margin-top:5px;background:' + (s.on ? "var(--in)" : "var(--line)") + '"></div>'
-        : "";
-      return '<div style="flex:0 0 auto;max-width:130px">' +
-        '<div style="display:flex;align-items:center;gap:6px"><span style="width:10px;height:10px;border-radius:50%;background:' + dot + ';flex:0 0 auto"></span>' +
-        "<b" + (s.bad ? ' style="color:var(--out)"' : "") + ">" + esc(s.label) + "</b></div>" +
-        '<div class="muted" style="margin-left:16px' + (s.bad ? ";color:var(--out)" : "") + '">' + esc(s.sub) + "</div></div>" + seg;
-    }).join("") + "</div>";
 }
 
 /** Tx objects of the rows currently on screen, so a click can open the edit sheet. */

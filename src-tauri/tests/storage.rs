@@ -511,3 +511,22 @@ fn an_added_muc_gets_its_own_giai_chi_group() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].t.amount, 2_000);
 }
+
+#[test]
+fn repay_loan_moves_money_back_and_never_more_than_owed() {
+    let mut c = setup();
+    assert!(service::repay_loan(&mut c, 1, "2026-12-22", 1).is_err(), "nothing borrowed yet");
+    let mut ung = input(TxType::Chuyen, None, 1, 1_000_000);
+    ung.from = Some(Fund::Qcs);
+    ung.to = Some(Fund::Q5);
+    service::save_tx(&mut c, &ung, "2026-12-22", 1).unwrap();
+    assert_eq!(calc::net_loan(&db::all_tx(&c).unwrap()), -1_000_000, "Quỹ nóng owes Quỹ cơ sở");
+    assert!(service::repay_loan(&mut c, 1_000_001, "2026-12-22", 1).is_err());
+    assert!(service::repay_loan(&mut c, 0, "2026-12-22", 1).is_err());
+    let part = service::repay_loan(&mut c, 400_000, "2026-12-22", 2).unwrap();
+    assert_eq!((part.from, part.to, part.amount), (Some(Fund::Q5), Some(Fund::Qcs), 400_000));
+    assert_eq!(calc::net_loan(&db::all_tx(&c).unwrap()), -600_000);
+    let rest = service::repay_loan(&mut c, 600_000, "2026-12-22", 3).unwrap();
+    assert_eq!(rest.noidung, "Trả hết quỹ mượn");
+    assert_eq!(calc::net_loan(&db::all_tx(&c).unwrap()), 0);
+}

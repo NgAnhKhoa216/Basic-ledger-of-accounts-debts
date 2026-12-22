@@ -32,7 +32,6 @@
       <div class="lane-name" id="laneName-q5">Quỹ nóng</div>
       <div class="lane-note">Thu chi theo tuần</div>
       <button class="tab" role="tab" data-tab="so" aria-selected="false">Sổ theo tuần</button>
-      <button class="tab" role="tab" data-tab="chott" aria-selected="false">Chờ giải chi</button>
       <button class="tab" role="tab" data-tab="tuan" aria-selected="false">Hồ sơ theo tuần</button>
       <div class="tree">
         <button class="tree-head" type="button" id="mucToggle" aria-expanded="true" aria-controls="mucList">Quản lý mục <span aria-hidden="true">▾</span></button>
@@ -97,21 +96,6 @@
     <p class="small muted" style="margin-top:10px">Dòng nền vàng là giao dịch chưa làm hồ sơ. Bấm vào dòng để sửa.</p>
   </section>
 
-  <!-- WAITING REFUND (Quỹ nóng) -->
-  <section class="panel" id="p-chott" role="tabpanel" hidden>
-    <div class="card">
-      <h2 style="font-size:15px">Chờ giải chi theo tuần</h2>
-      <div class="small muted" style="margin-top:6px" id="choSummary"></div>
-    </div>
-    <div class="table-wrap">
-      <table style="min-width:620px">
-        <thead><tr><th>Ngày chi</th><th>Quỹ</th><th>Nội dung</th><th class="r">Số tiền</th><th>Người GD</th><th>Giải chi</th></tr></thead>
-        <tbody id="choBody"></tbody>
-      </table>
-    </div>
-    <p class="small muted" style="margin-top:10px">Mỗi tuần mỗi mục (Mua ngoài, các mục tự thêm, phần còn lại của quỹ) là một khoản giải chi riêng. Khi tiền về, tick “Giải chi” ở dòng của khoản đó. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, với ngày là hôm nay. Muốn sửa ngày, mở dòng THU trong Sổ quỹ.</p>
-  </section>
-
   <!-- WEEKLY (Quỹ nóng) -->
   <section class="panel" id="p-tuan" role="tabpanel" hidden>
     <div class="card">
@@ -161,19 +145,19 @@
   <section class="panel" id="p-muc" role="tabpanel" hidden>
     <div class="card">
       <div class="row spread">
-        <h2 id="mucTitle" style="font-size:16px"></h2>
+        <div class="chips" id="mucChips" style="margin-top:0" role="group" aria-label="Lọc theo trạng thái"></div>
         <button class="btn ghost small" type="button" id="btnMucDel">Bỏ mục này</button>
       </div>
-      <div class="chips" id="mucChips" role="group" aria-label="Lọc theo trạng thái"></div>
       <div class="small muted" style="margin-top:10px" id="mucSummary"></div>
     </div>
+    <div class="card" id="mucMa" hidden style="margin-top:14px"></div>
     <div class="table-wrap">
       <table style="min-width:620px">
-        <thead><tr><th>Ngày chi</th><th>Nội dung</th><th class="r">Số tiền</th><th>Người GD</th><th>Giải chi</th></tr></thead>
+        <thead><tr><th>Ngày chi</th><th>Nội dung</th><th class="r">Số tiền</th><th>Người GD</th><th>Trạng thái</th></tr></thead>
         <tbody id="mucBody"></tbody>
       </table>
     </div>
-    <p class="small muted" style="margin-top:10px">Khoản chi có danh mục bắt đầu bằng tên mục thì vào mục đó, các khoản còn lại vào mục mang tên quỹ. Mỗi tuần mỗi mục giải chi một lần: tick “Giải chi” ở dòng tuần.</p>
+    <p class="small muted" style="margin-top:10px">Khoản chi có danh mục bắt đầu bằng tên mục thì vào mục đó, các khoản còn lại vào mục mang tên quỹ. Mỗi tuần mỗi mục giải chi một lần: khi tiền về, tick “Giải chi” ở dòng tuần. App ghi một dòng THU bằng tổng khoản đó vào sổ quỹ, ngày hôm nay; muốn sửa ngày, mở dòng THU trong sổ.</p>
   </section>
 
   <!-- COUNT -->

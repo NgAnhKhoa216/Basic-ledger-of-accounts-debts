@@ -115,6 +115,11 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     Tất cả / Chưa làm hồ sơ / Chờ giải chi / Đã giải chi và tick giải chi theo tuần. "+ Thêm mục" thêm cả danh mục cùng tên
     nếu chưa có. Sao lưu JSON có `mucGiaiChi`. Bỏ tab "Mua ngoài": bảng mua ngoài (copy/lưu hình) nằm trong "Chi tiết"
     của Sổ theo tuần.
+16. **Tối giản và trả quỹ mượn** (người dùng chốt 2026-12-22): bỏ thanh "Phát sinh / Làm chứng từ / Công ty chi" ở các dòng
+    (đã có nhãn hồ sơ và lọc trạng thái). Bỏ tab "Chờ giải chi": giải chi làm trong từng mục của cây Quản lý mục; dòng "chờ"
+    cũ của quỹ hằng ngày hiện ở mục mang tên Quỹ nóng. Mục Mua ngoài có chọn tuần + bảng mua ngoài, Copy hình / Lưu PNG.
+    Tổng quan có nút "Trả lại quỹ mượn" khi Quỹ cơ sở và Quỹ nóng đang mượn nhau: ghi một dòng chuyển ngược lại, trả hết
+    hoặc số tùy chỉnh, không quá số đang mượn (`service::repay_loan`, kiểm trong Rust, một transaction).
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.

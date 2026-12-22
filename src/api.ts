@@ -127,6 +127,7 @@ export const api = {
     invoke<CountResult>("count_preview", { fund, date, qty }),
   listCounts: () => invoke<CashCount[]>("list_counts"),
   saveTx: (input: TxInput) => invoke<Tx>("save_tx", { input }),
+  repayLoan: (amount: number) => invoke<Tx>("repay_loan", { amount }),
   deleteTx: (id: string) => invoke<void>("delete_tx", { id }),
   refund: (id: string) => invoke<Tx>("refund", { id }),
   refundGroup: (ids: string[]) => invoke<Tx>("refund_group", { ids }),

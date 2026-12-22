@@ -152,6 +152,11 @@ fn save_tx(state: State<AppState>, input: service::TxInput) -> R<Tx> {
 }
 
 #[tauri::command]
+fn repay_loan(state: State<AppState>, amount: i64) -> R<Tx> {
+    service::repay_loan(&mut *lock(&state)?, amount, &today_iso(), now_ms())
+}
+
+#[tauri::command]
 fn delete_tx(state: State<AppState>, id: String) -> R<()> {
     db::delete_tx(&*lock(&state)?, &id)
 }
@@ -306,6 +311,7 @@ pub fn run() {
             count_preview,
             list_counts,
             save_tx,
+            repay_loan,
             delete_tx,
             refund,
             refund_group,
