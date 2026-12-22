@@ -93,6 +93,9 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     nối bằng dấu phẩy; mọi chi trong nhóm được đánh dấu đã về, tất cả trong 1 transaction (có khoản đã về/không chờ thì không ghi gì).
     Sổ theo tuần hiện các dòng nhóm đó dưới mỗi tuần. Khoảng ngày dùng chung định dạng "15/12 - 20/12" (`calc::short_range`).
     Lệnh `refund` một khoản vẫn giữ (test cũ), UI không dùng nữa.
+13. **Quỹ cơ sở ghi thẳng vào sổ** (người dùng chốt 2026-12-22): form thu/chi của Quỹ cơ sở không có ô danh mục và không có
+    "Đã làm hồ sơ"; lưu `danhmuc = ""`, `hoso = false`. Chi Quỹ cơ sở không cần hồ sơ, không nhắc, không tô vàng
+    (`calc::needs_hoso`: chỉ chi Quỹ nóng, hoặc dòng cũ đang chờ/đã giải chi). Dòng cũ có danh mục/chờ giải chi vẫn giữ và sửa được như cũ.
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.

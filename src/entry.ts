@@ -54,7 +54,10 @@ function updateTotal(): void {
 function updateChoVisibility(): void {
   // Quỹ cơ sở has no giải chi. Only an old row already marked "chờ" still shows the box.
   $("eChoWrap").hidden = !(entryType === "chi" && val("eFund") === "qcs" && !!editing?.cho && !editing.daVe);
-  $("eDoneWrap").hidden = entryType !== "chi";
+  // Quỹ cơ sở goes straight into the book: no category, no hồ sơ (an old row that has them keeps them).
+  const plain = val("eFund") === "qcs" && !editing?.danhmuc && !editing?.cho && !editing?.daVe;
+  $("eDoneWrap").hidden = entryType !== "chi" || plain;
+  $("eCatWrap").hidden = entryType === "chuyen" || plain;
 }
 
 export function setEntryType(t: TxType): void {
@@ -62,7 +65,6 @@ export function setEntryType(t: TxType): void {
   $("eType").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t)));
   const transfer = t === "chuyen";
   show("eFundWrap", !transfer);
-  show("eCatWrap", !transfer);
   show("eFromWrap", transfer);
   show("eToWrap", transfer);
   $<HTMLInputElement>("eContent").placeholder = transfer ? "Ví dụ: Mượn quỹ để mua hàng" : "Ví dụ: Mua đồ cúng đầu năm";
@@ -116,7 +118,7 @@ async function saveEntry(): Promise<void> {
   }
   btn.disabled = true;
   try {
-    const cat = isTransfer ? "" : pickedCategory();
+    const cat = isTransfer || $("eCatWrap").hidden ? "" : pickedCategory();
     await api.saveTx({
       id: editing ? editing.id : null,
       date: val("eDate"),
@@ -131,7 +133,7 @@ async function saveEntry(): Promise<void> {
       danhmuc: cat,
       nguoigd: val("eWho"),
       ghichu: val("eNote"),
-      hoso: $<HTMLInputElement>("eDone").checked,
+      hoso: !$("eDoneWrap").hidden && $<HTMLInputElement>("eDone").checked,
       cho: $<HTMLInputElement>("eCho").checked,
     });
     await addCategory(cat);

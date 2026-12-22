@@ -126,11 +126,15 @@ pub fn month_totals(txs: &[Tx], f: Fund, month: &str) -> InOut {
     r
 }
 
-/// Chi rows of this fund that have no hồ sơ yet.
+/// Hồ sơ chứng từ only matters for spending the company pays back: every Quỹ nóng chi, and an old
+/// Quỹ cơ sở chi that was marked "chờ giải chi". A normal Quỹ cơ sở chi goes straight into the book.
+pub fn needs_hoso(t: &Tx) -> bool {
+    t.kind == TxType::Chi && (t.fund == Some(Fund::Q5) || t.cho || !t.da_ve.is_empty())
+}
+
+/// Chi rows of this fund that still need hồ sơ.
 pub fn pending_count(txs: &[Tx], f: Fund) -> usize {
-    txs.iter()
-        .filter(|t| t.kind == TxType::Chi && !t.hoso && t.fund == Some(f))
-        .count()
+    txs.iter().filter(|t| needs_hoso(t) && !t.hoso && t.fund == Some(f)).count()
 }
 
 /// A chi waits for giải chi until the money comes back. Every Quỹ nóng chi waits; a Quỹ cơ sở chi waits only if ticked.
@@ -171,7 +175,7 @@ pub struct Reminder {
 
 pub fn overdue_items(txs: &[Tx], today: NaiveDate) -> Vec<Reminder> {
     let mut list = vec![];
-    for t in sorted(txs).into_iter().filter(|t| t.kind == TxType::Chi) {
+    for t in sorted(txs).into_iter().filter(|t| needs_hoso(t)) {
         if !t.hoso {
             let d = days_since(&t.date, today);
             if d >= REMIND_HOSO_DAYS {
@@ -209,7 +213,7 @@ pub fn dmy(iso: &str) -> String {
 }
 
 pub fn stepper(t: &Tx, today: NaiveDate) -> Vec<Step> {
-    if t.kind != TxType::Chi {
+    if !needs_hoso(t) {
         return vec![];
     }
     // A row dated in the future has waited 0 days, not a negative number.

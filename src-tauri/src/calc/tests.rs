@@ -238,8 +238,9 @@ fn waiting_rules() {
 #[test]
 fn reminders_use_3_and_7_day_thresholds() {
     let today = d("2026-12-20");
-    let a = chi("a", "2026-12-17", Fund::Qcs, 1); // 3 days, no hồ sơ → remind
-    let b = chi("b", "2026-12-18", Fund::Qcs, 1); // 2 days → not yet
+    let a = chi("a", "2026-12-17", Fund::Q5, 1); // 3 days, no hồ sơ → remind
+    let b = chi("b", "2026-12-18", Fund::Q5, 1); // 2 days → not yet
+    let g = chi("g", "2026-12-10", Fund::Qcs, 1); // Quỹ cơ sở needs no hồ sơ → never reminded
     let mut c = chi("c", "2026-12-01", Fund::Q5, 1);
     c.hoso = true;
     c.hoso_date = "2026-12-13".into(); // 7 days waiting since hồ sơ → remind
@@ -248,7 +249,8 @@ fn reminders_use_3_and_7_day_thresholds() {
     e.hoso_date = "2026-12-14".into(); // 6 days → not yet
     let mut f = chi("f", "2026-12-01", Fund::Qcs, 1);
     f.hoso = true; // Quỹ cơ sở, not waiting → never "chưa chi"
-    let r = overdue_items(&[a, b, c, e, f], today);
+    assert!(stepper(&g, today).is_empty());
+    let r = overdue_items(&[a, b, c, e, f, g], today);
     let got: Vec<(&str, &str, i64)> = r.iter().map(|x| (x.t.id.as_str(), x.kind, x.days)).collect();
     assert_eq!(got, vec![("c", "chi", 7), ("a", "hoso", 3)]);
 }

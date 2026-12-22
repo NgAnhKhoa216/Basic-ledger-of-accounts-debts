@@ -33,7 +33,7 @@ async function renderOverview(): Promise<void> {
         '<div class="small muted">Số dư tính từ ' + dmy(s.cfg.ngay) + "</div>" +
         '<div class="kv"><span>Thu tháng này</span><span class="in">' + money(s.month.thu) + "</span>" +
         '<span>Chi tháng này</span><span class="out">' + money(s.month.chi) + "</span>" +
-        "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" +
+        (s.fund === "q5" || s.pendingHoso ? "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" : "") +
         (s.fund === "q5" || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
     return '<article class="card fund lane-' + s.fund + '"><div class="label">' + FUNDS[s.fund] + '</div><div class="small muted" style="margin-top:2px">' +
       FUNDS_DESC[s.fund] + "</div>" + body +
@@ -114,7 +114,7 @@ async function renderLedger(): Promise<void> {
     return;
   }
   $("ledgerBody").innerHTML = l.rows.map(({ t, e, sub, steps, waiting }) =>
-    '<tr data-id="' + esc(remember(t)) + '"' + (!t.hoso && t.type === "chi" ? ' class="pending"' : "") + ">" +
+    '<tr data-id="' + esc(remember(t)) + '"' + (steps.length && !t.hoso ? ' class="pending"' : "") + ">" +
     '<td class="num">' + dmy(t.date) + "</td>" +
     "<td>" + nd(t) + '<div class="small muted">' + esc(sub) + "</div>" + stepper(steps) + "</td>" +
     '<td class="r in">' + (e > 0 ? money(e) : "") + "</td>" +
