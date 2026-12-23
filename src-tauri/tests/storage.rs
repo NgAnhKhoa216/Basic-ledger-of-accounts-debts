@@ -518,6 +518,14 @@ fn an_added_muc_gets_its_own_giai_chi_group() {
     let rows = calc::muc_rows(&txs, Fund::Q5, "Đồ cúng", &muc, today);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].t.amount, 2_000);
+    assert_eq!(rows[0].week, "2026-12-07");
+    // Week tick of one mục touches only that mục's chi of that week.
+    let ids = calc::muc_week_ids(&txs, Fund::Q5, "Đồ cúng", &muc, "2026-12-07");
+    assert_eq!(ids, vec![rows[0].t.id.clone()]);
+    assert!(calc::muc_week_ids(&txs, Fund::Q5, "Đồ cúng", &muc, "2026-12-14").is_empty());
+    db::set_hoso(&mut c, &ids, true, "2026-12-12").unwrap();
+    let after = db::all_tx(&c).unwrap();
+    assert_eq!(after.iter().filter(|t| t.hoso).map(|t| t.id.clone()).collect::<Vec<_>>(), ids);
 }
 
 #[test]

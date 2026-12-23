@@ -134,13 +134,17 @@ fn get_muc_rows(state: State<AppState>, fund: Fund, name: String) -> R<Vec<calc:
 }
 
 #[tauri::command]
-fn get_report(state: State<AppState>, fund: Fund, month: String, week: bool) -> R<Vec<calc::DayRow>> {
+/// by: "day", "week" (both inside `month`) or "month" (every month of that year).
+fn get_report(state: State<AppState>, fund: Fund, month: String, by: String) -> R<Vec<calc::DayRow>> {
     if !valid_month(&month) {
         return Err("Chọn tháng.".into());
     }
     let (txs, cfg) = load(&*lock(&state)?)?;
-    let days = calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month));
-    Ok(if week { calc::by_week(days) } else { days })
+    Ok(match by.as_str() {
+        "week" => calc::by_period(calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month)), false),
+        "month" => calc::by_period(calc::fund_month(&txs, &cfg, fund, &calc::year_days(&month)), true),
+        _ => calc::fund_month(&txs, &cfg, fund, &calc::month_days(&month)),
+    })
 }
 
 #[tauri::command]
@@ -199,6 +203,14 @@ fn set_week_hoso(state: State<AppState>, fund: Fund, week: String, cat: Option<S
     let mut conn = lock(&state)?;
     let (txs, cfg) = load(&conn)?;
     let ids = calc::hoso_scope(&txs, &cfg, fund, &week, cat.as_deref());
+    db::set_hoso(&mut conn, &ids, val, &today_iso())
+}
+
+/// Tick "Đã làm hồ sơ tuần" for one mục: every chi of that mục in that week, in one transaction.
+#[tauri::command]
+fn set_muc_week_hoso(state: State<AppState>, fund: Fund, name: String, week: String, val: bool) -> R<usize> {
+    let mut conn = lock(&state)?;
+    let ids = calc::muc_week_ids(&db::all_tx(&conn)?, fund, &name, &db::get_muc(&conn)?, &week);
     db::set_hoso(&mut conn, &ids, val, &today_iso())
 }
 
@@ -417,6 +429,7 @@ pub fn run() {
             refund,
             refund_group,
             set_week_hoso,
+            set_muc_week_hoso,
             add_fund,
             save_config,
             save_categories,

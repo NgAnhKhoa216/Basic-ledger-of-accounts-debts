@@ -175,9 +175,11 @@ async function onTuanChange(e: Event): Promise<void> {
 
 // ---------- quản lý mục ----------
 
-type MucFilter = "all" | "hoso" | "cho" | "done";
+type MucFilter = "all" | "hoso" | "hsdone" | "cho" | "done";
 let mucFilter: MucFilter = "all";
-const MUC_CHIPS: [MucFilter, string][] = [["all", "Tất cả"], ["hoso", "Chưa làm hồ sơ"], ["cho", "Chờ giải chi"], ["done", "Đã giải chi"]];
+const MUC_CHIPS: [MucFilter, string][] = [
+  ["all", "Tất cả"], ["hoso", "Chưa làm hồ sơ"], ["hsdone", "Đã làm hồ sơ"], ["cho", "Chờ giải chi"], ["done", "Đã giải chi"],
+];
 
 /** Mục of the open fund: the stored ones, then the fund's own (everything else). */
 const mucNames = () => [...app.muc, FUNDS[app.mode!]];
@@ -200,10 +202,10 @@ export async function renderMuc(): Promise<void> {
   const [rows, all] = await Promise.all([api.mucRows(app.mode!, name), api.refunds()]);
   // Old "chờ giải chi" rows of a daily fund (before Quỹ cơ sở stopped waiting) stay payable under Quỹ nóng's own mục.
   const groups = all.filter((g) => (g.fund === app.mode && g.name === name) || (own && app.mode === "q5" && !isWeekly(g.fund)));
-  const state = (t: Tx): MucFilter => (t.daVe ? "done" : !t.hoso ? "hoso" : "cho");
   const count: Record<MucFilter, number> = {
     all: rows.length,
-    hoso: rows.filter((r) => state(r.t) === "hoso").length,
+    hoso: rows.filter((r) => !r.t.hoso).length,
+    hsdone: rows.filter((r) => r.t.hoso).length,
     cho: rows.filter((r) => !r.t.daVe).length,
     done: rows.filter((r) => r.t.daVe).length,
   };
@@ -215,11 +217,25 @@ export async function renderMuc(): Promise<void> {
   const flat = (list: typeof rows, empty: string) => list.length ? list.map(({ t }) =>
     '<tr data-id="' + esc(remember(t)) + '"><td class="num">' + dmy(t.date) + "</td><td>" + nd(t) + "</td>" +
     '<td class="r">' + money(t.amount) + "</td><td>" + esc(t.nguoigd) + "</td><td>" +
-    (t.daVe ? '<span class="tag" style="color:var(--in)">✓ Đã giải chi ' + dmy(t.daVe) + "</span>" : hosoTag(t)) + "</td></tr>").join("")
+    hosoTag(t) + (t.daVe ? ' <span class="tag" style="color:var(--in)">✓ Đã giải chi ' + dmy(t.daVe) + "</span>" : "") + "</td></tr>").join("")
     : '<tr><td colspan="5"><div class="empty"><strong>Không có khoản nào</strong>' + empty + "</div></td></tr>";
   const done = rows.filter((r) => r.t.daVe);
   let html = "";
-  if (mucFilter === "hoso") html = flat(rows.filter((r) => state(r.t) === "hoso"), "Mọi khoản chi của mục này đã làm hồ sơ.");
+  if (mucFilter === "hoso" || mucFilter === "hsdone") {
+    // Chứng từ gathered by week, with one tick for the whole week of this mục.
+    const want = mucFilter === "hsdone";
+    const list = rows.filter((r) => r.t.hoso === want);
+    const weeks = [...new Set(list.map((r) => r.week))];
+    html = weeks.map((wk) => {
+      const items = list.filter((r) => r.week === wk);
+      const inWeek = rows.filter((r) => r.week === wk);
+      const nDone = inWeek.filter((r) => r.t.hoso).length;
+      return '<tr class="weekrow"><td colspan="2"><b>Tuần ' + weekRange(wk) + '</b> <span class="small muted">· ' + items.length + " khoản</span></td>" +
+        '<td class="r"><b>' + money(items.reduce((s, r) => s + r.t.amount, 0)) + "</b></td><td></td>" +
+        '<td><label class="check"><input type="checkbox" class="hs-tick" data-week="' + esc(wk) + '"' + (nDone === inWeek.length ? " checked" : "") +
+        "> Đã làm hồ sơ tuần <span class=\"muted\">(" + nDone + "/" + inWeek.length + ")</span></label></td></tr>" + flat(items, "");
+    }).join("") || flat([], want ? "Chưa có chứng từ nào đã làm hồ sơ." : "Mọi khoản chi của mục này đã làm hồ sơ.");
+  }
   else if (mucFilter === "done") html = flat(done, "Chưa có khoản nào đã giải chi.");
   else {
     html = groups.length ? groupRows(groups) : flat([], "Không có khoản nào đang chờ giải chi.");
@@ -230,6 +246,26 @@ export async function renderMuc(): Promise<void> {
   $("mucBody").innerHTML = html;
   shownGroups = groups;
   await renderMucMa(name);
+}
+
+/** "21/12 - 27/12" from a week's Monday. */
+function weekRange(monday: string): string {
+  const d = new Date(monday + "T00:00:00");
+  d.setDate(d.getDate() + 6);
+  const sun = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  return dmy(monday).slice(0, 5) + " - " + dmy(sun).slice(0, 5);
+}
+
+/** "Đã làm hồ sơ tuần": Rust marks every chi of this mục in that week, in one transaction. */
+async function onHosoTick(cb: HTMLInputElement): Promise<void> {
+  cb.disabled = true;
+  try {
+    const n = await api.setMucWeekHoso(app.mode!, app.mucName, cb.dataset.week!, cb.checked);
+    toast((cb.checked ? "Đã đánh dấu hồ sơ " : "Đã bỏ đánh dấu hồ sơ ") + n + " khoản tuần " + weekRange(cb.dataset.week!));
+  } catch (e) {
+    toast(errText(e));
+  }
+  await app.refresh();
 }
 
 let maWeek = "";
@@ -414,7 +450,11 @@ export function wireWeeks(onRowClick: (e: Event) => void): void {
     if (!onTuanClick(e) && !(e.target as HTMLElement).closest("label")) onRowClick(e);
   });
   $("tuanList").addEventListener("change", (e) => void onTuanChange(e));
-  $("mucBody").addEventListener("change", (e) => void onTick(e));
+  $("mucBody").addEventListener("change", (e) => {
+    const cb = e.target as HTMLInputElement;
+    if (cb.classList.contains("hs-tick")) void onHosoTick(cb);
+    else void onTick(e);
+  });
   $("mucBody").addEventListener("click", (e) => {
     if (!(e.target as HTMLElement).closest("label")) onRowClick(e);
   });

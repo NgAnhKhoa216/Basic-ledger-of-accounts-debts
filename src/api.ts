@@ -78,7 +78,7 @@ export interface Week {
   cats: CatGroup[];
 }
 export interface WeeksView { hasCfg: boolean; balance: number | null; weeks: Week[] }
-export interface RefundRow { t: Tx; steps: Step[] }
+export interface RefundRow { t: Tx; steps: Step[]; week: string }
 /** One giải chi group: one mục ("Mua ngoài", "Quỹ nóng", an added mục) of one week. */
 export interface RefundGroup { name: string; label: string; fund: Fund | null; total: number; ids: string[]; rows: RefundRow[] }
 export interface DayRow { date: string; to: string; start: number | null; thu: number; chi: number; end: number | null; items: { t: Tx; e: number }[] }
@@ -127,7 +127,8 @@ export const api = {
   muc: () => invoke<string[]>("get_muc"),
   saveMuc: (list: string[]) => invoke<string[]>("save_muc", { list }),
   mucRows: (fund: Fund, name: string) => invoke<RefundRow[]>("get_muc_rows", { fund, name }),
-  report: (fund: Fund, month: string, week: boolean) => invoke<DayRow[]>("get_report", { fund, month, week }),
+  report: (fund: Fund, month: string, by: "day" | "week" | "month") => invoke<DayRow[]>("get_report", { fund, month, by }),
+  setMucWeekHoso: (fund: Fund, name: string, week: string, val: boolean) => invoke<number>("set_muc_week_hoso", { fund, name, week, val }),
   countPreview: (fund: Fund, date: string, qty: Record<string, number>) =>
     invoke<CountResult>("count_preview", { fund, date, qty }),
   listCounts: () => invoke<CashCount[]>("list_counts"),

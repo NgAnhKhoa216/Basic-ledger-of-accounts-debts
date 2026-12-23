@@ -148,11 +148,15 @@ fn daily_report_balances() {
     assert_eq!(month_days("2028-02").len(), 29);
     assert_eq!(r[1].items.iter().map(|x| x.e).collect::<Vec<_>>(), vec![100, -30]);
     // March 2026: Sun 1, then Mon 2 - Sun 8, …, Mon 30 - Tue 31.
-    let w = by_week(r);
+    let w = by_period(r.clone(), false);
     assert_eq!(w.len(), 6);
     assert_eq!((w[1].date.as_str(), w[1].to.as_str()), ("2026-03-02", "2026-03-08"));
     assert_eq!((w[1].start, w[1].thu, w[1].chi, w[1].end, w[1].items.len()), (Some(1_000), 100, 100, Some(1_000), 3));
     assert_eq!(w[5].to, "2026-03-31");
+    let m = by_period(r, true);
+    assert_eq!((m.len(), m[0].to.as_str(), m[0].thu, m[0].chi, m[0].end), (1, "2026-03-31", 100, 100, Some(1_000)));
+    let y = year_days("2026-03");
+    assert_eq!((y.len(), y[0].as_str(), y[364].as_str()), (365, "2026-01-01", "2026-12-31"));
 }
 
 #[test]

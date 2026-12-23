@@ -7,7 +7,7 @@ import { $, dmy, errText, esc, fillFundSelects, FUNDS, money, nd, remember, setF
 
 const repMonth = () => $<HTMLInputElement>("repMonth").value || app.today.slice(0, 7);
 
-let repWeek = false;
+let repBy: "day" | "week" | "month" = "day";
 
 /** Sổ theo dõi: one row per day (or week) with its balances, then each line's nội dung under it. */
 export async function renderReport(): Promise<void> {
@@ -15,19 +15,22 @@ export async function renderReport(): Promise<void> {
   const f = app.mode!;
   let r: DayRow[];
   try {
-    r = await api.report(f, m, repWeek);
+    r = await api.report(f, m, repBy);
   } catch (e) {
     $("repSummary").textContent = errText(e);
     return;
   }
   const all = $<HTMLInputElement>("repAll").checked;
-  $("repHeadDate").textContent = repWeek ? "Tuần" : "Ngày";
+  const repWeek = repBy !== "day";
+  const unit = { day: "ngày", week: "tuần", month: "tháng" }[repBy];
+  $("repHeadDate").textContent = unit[0].toUpperCase() + unit.slice(1);
   const moved = r.filter((d) => d.items.length);
   $("repSummary").textContent = !r.length || r[0].start == null ? FUNDS[f] + ": chưa có số dư đầu"
-    : FUNDS[f] + ": đầu tháng " + money(r[0].start) + " · thu " + money(r.reduce((s, d) => s + d.thu, 0)) +
-      " · chi " + money(r.reduce((s, d) => s + d.chi, 0)) + " · cuối tháng " + money(r[r.length - 1].end) +
-      " · " + moved.length + (repWeek ? " tuần" : " ngày") + " có phát sinh";
-  const label = (d: DayRow) => d.date === d.to ? dmy(d.date) : dmy(d.date).slice(0, 5) + " - " + dmy(d.to);
+    : FUNDS[f] + (repBy === "month" ? " năm " + m.slice(0, 4) + ": đầu năm " : ": đầu tháng ") + money(r[0].start) +
+      " · thu " + money(r.reduce((s, d) => s + d.thu, 0)) + " · chi " + money(r.reduce((s, d) => s + d.chi, 0)) +
+      (repBy === "month" ? " · cuối năm " : " · cuối tháng ") + money(r[r.length - 1].end) + " · " + moved.length + " " + unit + " có phát sinh";
+  const label = (d: DayRow) => repBy === "month" ? "Tháng " + d.date.slice(5, 7) + "/" + d.date.slice(0, 4)
+    : d.date === d.to ? dmy(d.date) : dmy(d.date).slice(0, 5) + " - " + dmy(d.to);
   const rows = (all ? r : moved).map((d) =>
     '<tr class="weekrow"><td class="num"><b>' + label(d) + "</b></td><td>" +
     (d.items.length ? '<span class="small muted">' + d.items.length + " khoản</span>" : '<span class="small muted">Không phát sinh</span>') + "</td>" +
@@ -39,7 +42,7 @@ export async function renderReport(): Promise<void> {
       "<td>" + nd(t) + '<div class="small muted">' + esc([t.type === "chuyen" ? (e > 0 ? "Nhận từ " + FUNDS[t.from!] : "Chuyển sang " + FUNDS[t.to!]) : t.danhmuc, t.nguoigd].filter(Boolean).join(" · ")) + "</div></td>" +
       '<td></td><td class="r in">' + (e > 0 ? money(e) : "") + '</td><td class="r out">' + (e < 0 ? money(-e) : "") + "</td><td></td></tr>").join(""));
   $("repBody").innerHTML = rows.join("") ||
-    '<tr><td colspan="6"><div class="empty"><strong>Tháng này chưa có phát sinh</strong>Chọn tháng khác, hoặc tick “Hiện cả ngày không phát sinh”.</div></td></tr>';
+    '<tr><td colspan="6"><div class="empty"><strong>Chưa có phát sinh</strong>Chọn tháng khác, hoặc tick “Hiện cả kỳ không phát sinh”.</div></td></tr>';
 }
 
 const JSON_F = [{ name: "File sao lưu JSON", extensions: ["json"] }];
@@ -175,7 +178,7 @@ export function wireData(): void {
   $("repBy").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-by]");
     if (!b) return;
-    repWeek = b.dataset.by === "week";
+    repBy = b.dataset.by as typeof repBy;
     $("repBy").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     void renderReport();
   });

@@ -473,13 +473,13 @@ pub fn fund_month(txs: &[Tx], cfg: &Config, f: Fund, days: &[String]) -> Vec<Day
         .collect()
 }
 
-/// Fold day rows into Monday-to-Sunday weeks (cut at the month's edges).
-pub fn by_week(days: Vec<DayRow>) -> Vec<DayRow> {
-    let week = |d: &str| parse(d).map(|x| x.iso_week());
+/// Fold day rows into Monday-to-Sunday weeks (cut at the month's edges), or into calendar months.
+pub fn by_period(days: Vec<DayRow>, month: bool) -> Vec<DayRow> {
+    let key = |d: &str| if month { month_of(d).to_string() } else { week_key(d) };
     let mut out: Vec<DayRow> = vec![];
     for d in days {
         match out.last_mut() {
-            Some(w) if week(&w.date) == week(&d.date) => {
+            Some(w) if key(&w.date) == key(&d.date) => {
                 w.to = d.to;
                 w.thu += d.thu;
                 w.chi += d.chi;
@@ -490,6 +490,12 @@ pub fn by_week(days: Vec<DayRow>) -> Vec<DayRow> {
         }
     }
     out
+}
+
+/// Every day of the year that `month` (YYYY-MM) is in, for the "theo tháng" view.
+pub fn year_days(month: &str) -> Vec<String> {
+    let y = month.get(..4).unwrap_or("");
+    (1..=12).flat_map(|m| month_days(&format!("{y}-{m:02}"))).collect()
 }
 
 // ---------- sổ quỹ ----------
@@ -635,6 +641,12 @@ pub fn overview(txs: &[Tx], cfg: &Config, today: NaiveDate) -> Overview {
 pub struct RefundRow {
     pub t: Tx,
     pub steps: Vec<Step>,
+    /// Monday of the row's week (week_key), to gather rows by week.
+    pub week: String,
+}
+
+fn refund_row(t: &Tx, today: NaiveDate) -> RefundRow {
+    RefundRow { t: t.clone(), steps: stepper(t, today), week: week_key(&t.date) }
 }
 
 /// Mục giải chi of a chi: in a weekly fund, the first mục its category starts with ("Mua ngoài" takes
@@ -693,22 +705,30 @@ pub fn refund_groups(txs: &[Tx], muc: &[String], today: NaiveDate) -> Vec<Refund
             fund,
             total: items.iter().map(|t| t.amount).sum(),
             ids: items.iter().map(|t| t.id.clone()).collect(),
-            rows: items.iter().map(|t| RefundRow { t: (*t).clone(), steps: stepper(t, today) }).collect(),
+            rows: items.iter().map(|t| refund_row(t, today)).collect(),
         })
         .collect()
 }
 
 /// Every chi of one fund in one mục, whatever its state, newest first: the "Quản lý mục" screen.
+/// Ids of one mục's chi in one week (the "Đã làm hồ sơ tuần" tick on the mục screen).
+pub fn muc_week_ids(txs: &[Tx], f: Fund, name: &str, muc: &[String], week: &str) -> Vec<String> {
+    txs.iter()
+        .filter(|t| t.kind == TxType::Chi && t.fund == Some(f) && group_name(t, muc) == name && week_key(&t.date) == week)
+        .map(|t| t.id.clone())
+        .collect()
+}
+
 pub fn muc_rows(txs: &[Tx], f: Fund, name: &str, muc: &[String], today: NaiveDate) -> Vec<RefundRow> {
     let mut v: Vec<&Tx> = txs.iter().filter(|t| t.kind == TxType::Chi && t.fund == Some(f) && group_name(t, muc) == name).collect();
     sort_asc(&mut v);
-    v.into_iter().rev().map(|t| RefundRow { t: t.clone(), steps: stepper(t, today) }).collect()
+    v.into_iter().rev().map(|t| refund_row(t, today)).collect()
 }
 
 pub fn refund_rows(txs: &[Tx], today: NaiveDate) -> Vec<RefundRow> {
     pending_refunds(txs)
         .into_iter()
-        .map(|t| RefundRow { t: t.clone(), steps: stepper(t, today) })
+        .map(|t| refund_row(t, today))
         .collect()
 }
 
