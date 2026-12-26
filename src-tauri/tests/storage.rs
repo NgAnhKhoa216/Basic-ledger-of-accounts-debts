@@ -574,6 +574,36 @@ fn every_change_to_a_row_is_in_the_history_with_who_made_it() {
 }
 
 #[test]
+fn roles_decide_who_may_write_and_who_may_manage() {
+    let c = setup();
+    assert!(db::require(&c, db::Need::Admin).is_ok(), "no accounts: everything allowed");
+    db::put_user(&c, "Đức", "1234", "s1", 1).unwrap();
+    db::put_user(&c, "Lan", "1234", "s2", 2).unwrap();
+    db::put_user(&c, "Kế toán", "1234", "s3", 3).unwrap();
+    db::set_role(&c, "Kế toán", "xem").unwrap();
+    let roles: Vec<String> = db::list_users(&c).unwrap().into_iter().map(|u| u.role).collect();
+    assert_eq!(roles, vec!["admin", "nhanvien", "xem"], "the first account is admin");
+    assert!(db::require(&c, db::Need::Read).is_err(), "nobody logged in");
+
+    db::set_session_user(&c, "Lan").unwrap();
+    assert!(db::require(&c, db::Need::Write).is_ok());
+    assert!(db::require(&c, db::Need::Admin).is_err());
+    db::set_session_user(&c, "Kế toán").unwrap();
+    assert!(db::require(&c, db::Need::Read).is_ok());
+    assert!(db::require(&c, db::Need::Write).is_err());
+
+    assert!(db::set_role(&c, "Đức", "nhanvien").is_err(), "the last admin keeps the role");
+    assert!(db::delete_user(&c, "Đức").is_err(), "the last admin is not deleted while others remain");
+    db::set_role(&c, "Lan", "admin").unwrap();
+    db::set_role(&c, "Đức", "nhanvien").unwrap();
+    assert!(db::set_role(&c, "Lan", "boss").is_err());
+    // A password change keeps the role.
+    db::put_user(&c, "Lan", "5678", "s4", 4).unwrap();
+    assert_eq!(db::check_login(&c, "Lan", "5678").unwrap().as_deref(), Some("Lan"));
+    assert_eq!(db::list_users(&c).unwrap()[1].role, "admin");
+}
+
+#[test]
 fn giai_chi_is_written_on_the_day_picked_and_never_before_the_chi() {
     let mut c = setup();
     let t = service::save_tx(&mut c, &input(TxType::Chi, Some(Fund::Q5), 1, 50_000), "2026-12-10", 1).unwrap();

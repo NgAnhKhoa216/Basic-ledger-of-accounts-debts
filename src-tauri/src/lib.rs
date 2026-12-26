@@ -40,13 +40,23 @@ fn lock_raw<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connectio
     s.conn.lock().map_err(|_| "Cơ sở dữ liệu đang bận, thử lại.".to_string())
 }
 
-/// The database for every data command: once an account exists, only after a login.
-fn lock<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+/// The database for a command that needs `need`: once an account exists, only after a login, and only for a role that allows it.
+fn lock_as<'a>(s: &'a State<AppState>, need: db::Need) -> R<std::sync::MutexGuard<'a, Connection>> {
     let conn = lock_raw(s)?;
-    if db::session_user(&conn)?.is_empty() && !db::list_users(&conn)?.is_empty() {
-        return Err("Cần đăng nhập trước.".into());
-    }
+    db::require(&conn, need)?;
     Ok(conn)
+}
+
+fn lock<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+    lock_as(s, db::Need::Read)
+}
+
+fn lock_w<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+    lock_as(s, db::Need::Write)
+}
+
+fn lock_admin<'a>(s: &'a State<AppState>) -> R<std::sync::MutexGuard<'a, Connection>> {
+    lock_as(s, db::Need::Admin)
 }
 
 fn load(conn: &Connection) -> R<(Vec<Tx>, Config)> {
@@ -124,7 +134,7 @@ fn get_muc(state: State<AppState>) -> R<Vec<String>> {
 
 #[tauri::command]
 fn save_muc(state: State<AppState>, list: Vec<String>) -> R<Vec<String>> {
-    db::save_muc(&mut *lock(&state)?, &list)
+    db::save_muc(&mut *lock_admin(&state)?, &list)
 }
 
 #[tauri::command]
@@ -162,29 +172,29 @@ fn list_counts(state: State<AppState>) -> R<Vec<CashCount>> {
 
 #[tauri::command]
 fn save_tx(state: State<AppState>, input: service::TxInput) -> R<Tx> {
-    service::save_tx(&mut *lock(&state)?, &input, &today_iso(), now_ms())
+    service::save_tx(&mut *lock_w(&state)?, &input, &today_iso(), now_ms())
 }
 
 #[tauri::command]
 fn repay_loan(state: State<AppState>, amount: i64) -> R<Tx> {
-    service::repay_loan(&mut *lock(&state)?, amount, &today_iso(), now_ms())
+    service::repay_loan(&mut *lock_w(&state)?, amount, &today_iso(), now_ms())
 }
 
 #[tauri::command]
 fn delete_tx(state: State<AppState>, id: String) -> R<()> {
-    db::delete_tx(&*lock(&state)?, &id)
+    db::delete_tx(&*lock_admin(&state)?, &id)
 }
 
 #[tauri::command]
 fn refund(state: State<AppState>, id: String) -> R<Tx> {
     let now = now_ms();
-    db::refund(&mut *lock(&state)?, &id, &today_iso(), &service::new_id(now), now)
+    db::refund(&mut *lock_w(&state)?, &id, &today_iso(), &service::new_id(now), now)
 }
 
 /// Giải chi one group ("Mua ngoài ngày 15/12 - 20/12" or "Quỹ nóng ngày …") with a single THU.
 #[tauri::command]
 fn refund_group(state: State<AppState>, ids: Vec<String>, date: String) -> R<Tx> {
-    let mut conn = lock(&state)?;
+    let mut conn = lock_w(&state)?;
     let txs = db::all_tx(&conn)?;
     let items: Vec<&Tx> = ids.iter().filter_map(|id| txs.iter().find(|t| &t.id == id)).collect();
     let first = items.first().ok_or("Không tìm thấy khoản chi này.")?;
@@ -200,7 +210,7 @@ fn refund_group(state: State<AppState>, ids: Vec<String>, date: String) -> R<Tx>
 /// Tick "Đã làm hồ sơ" for a whole week (cat = None) or one category of it.
 #[tauri::command]
 fn set_week_hoso(state: State<AppState>, fund: Fund, week: String, cat: Option<String>, val: bool) -> R<usize> {
-    let mut conn = lock(&state)?;
+    let mut conn = lock_w(&state)?;
     let (txs, cfg) = load(&conn)?;
     let ids = calc::hoso_scope(&txs, &cfg, fund, &week, cat.as_deref());
     db::set_hoso(&mut conn, &ids, val, &today_iso())
@@ -209,29 +219,29 @@ fn set_week_hoso(state: State<AppState>, fund: Fund, week: String, cat: Option<S
 /// Tick "Đã làm hồ sơ tuần" for one mục: every chi of that mục in that week, in one transaction.
 #[tauri::command]
 fn set_muc_week_hoso(state: State<AppState>, fund: Fund, name: String, week: String, val: bool) -> R<usize> {
-    let mut conn = lock(&state)?;
+    let mut conn = lock_w(&state)?;
     let ids = calc::muc_week_ids(&db::all_tx(&conn)?, fund, &name, &db::get_muc(&conn)?, &week);
     db::set_hoso(&mut conn, &ids, val, &today_iso())
 }
 
 #[tauri::command]
 fn add_fund(state: State<AppState>, name: String, weekly: bool, start: FundCfg) -> R<FundInfo> {
-    service::add_fund(&mut *lock(&state)?, &name, weekly, &start, now_ms())
+    service::add_fund(&mut *lock_admin(&state)?, &name, weekly, &start, now_ms())
 }
 
 #[tauri::command]
 fn save_config(state: State<AppState>, config: Config) -> R<()> {
-    service::save_config(&mut *lock(&state)?, &config)
+    service::save_config(&mut *lock_admin(&state)?, &config)
 }
 
 #[tauri::command]
 fn save_categories(state: State<AppState>, list: Vec<String>) -> R<Vec<String>> {
-    db::save_categories(&mut *lock(&state)?, &list)
+    db::save_categories(&mut *lock_admin(&state)?, &list)
 }
 
 #[tauri::command]
 fn save_count(state: State<AppState>, fund: Fund, date: String, qty: BTreeMap<String, i64>, reason: String) -> R<CashCount> {
-    service::save_count(&mut *lock(&state)?, fund, &date, &qty, &reason, now_ms())
+    service::save_count(&mut *lock_w(&state)?, fund, &date, &qty, &reason, now_ms())
 }
 
 // ---------- files ----------
@@ -284,7 +294,7 @@ struct RestoreResult {
 #[tauri::command]
 fn restore_apply(state: State<AppState>, path: String) -> R<RestoreResult> {
     let p = read_backup(&path)?;
-    let mut conn = lock(&state)?;
+    let mut conn = lock_admin(&state)?;
     let dir = state.db_path.parent().map(|d| d.join("backups")).ok_or("Không tìm thấy thư mục dữ liệu.")?;
     std::fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục sao lưu: {e}"))?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S-%3f");
@@ -307,14 +317,17 @@ fn restore_apply(state: State<AppState>, path: String) -> R<RestoreResult> {
 struct AuthState {
     /// Accounts exist, so the app asks for a login.
     login_on: bool,
-    /// Who is logged in ("" for nobody).
+    /// Who is logged in ("" for nobody) and their role ("admin" when login is off).
     user: String,
-    users: Vec<String>,
+    role: String,
+    users: Vec<db::UserInfo>,
 }
 
 fn auth_of(conn: &Connection) -> R<AuthState> {
     let users = db::list_users(conn)?;
-    Ok(AuthState { login_on: !users.is_empty(), user: db::session_user(conn)?, users })
+    let user = db::session_user(conn)?;
+    let role = if users.is_empty() { "admin".into() } else { users.iter().find(|u| u.name == user).map(|u| u.role.clone()).unwrap_or_default() };
+    Ok(AuthState { login_on: !users.is_empty(), user, role, users })
 }
 
 #[tauri::command]
@@ -337,11 +350,23 @@ fn logout(state: State<AppState>) -> R<AuthState> {
     auth_of(&conn)
 }
 
-/// Add an account or change its password. The first account turns the login on and is logged in.
+/// Add an account, change its password or its role. Anyone may change their own password;
+/// everything else is for admin. The first account is admin, turns the login on and is logged in.
 #[tauri::command]
-fn save_user(state: State<AppState>, name: String, password: String) -> R<AuthState> {
+fn save_user(state: State<AppState>, name: String, password: String, role: Option<String>) -> R<AuthState> {
     let conn = lock(&state)?;
-    db::put_user(&conn, &name, &password, &service::new_id(now_ms()), now_ms())?;
+    let me = db::session_user(&conn)?;
+    let own = !me.is_empty() && me.eq_ignore_ascii_case(name.trim());
+    if !own || role.is_some() {
+        db::require(&conn, db::Need::Admin)?;
+    }
+    let exists = db::list_users(&conn)?.iter().any(|u| u.name.eq_ignore_ascii_case(name.trim()));
+    if !exists || !password.is_empty() {
+        db::put_user(&conn, &name, &password, &service::new_id(now_ms()), now_ms())?;
+    }
+    if let Some(r) = role {
+        db::set_role(&conn, &name, &r)?;
+    }
     if db::session_user(&conn)?.is_empty() {
         db::set_session_user(&conn, name.trim())?;
     }
@@ -351,7 +376,7 @@ fn save_user(state: State<AppState>, name: String, password: String) -> R<AuthSt
 /// Remove an account. Removing the last one turns the login off.
 #[tauri::command]
 fn delete_user(state: State<AppState>, name: String) -> R<AuthState> {
-    let conn = lock(&state)?;
+    let conn = lock_admin(&state)?;
     db::delete_user(&conn, &name)?;
     if db::list_users(&conn)?.is_empty() {
         db::set_session_user(&conn, "")?;
@@ -376,7 +401,7 @@ fn image_counts(state: State<AppState>) -> R<BTreeMap<String, i64>> {
 
 #[tauri::command]
 fn add_images(state: State<AppState>, tx_id: String, paths: Vec<String>) -> R<usize> {
-    let mut conn = lock(&state)?;
+    let mut conn = lock_w(&state)?;
     db::get_tx(&conn, &tx_id)?.ok_or("Giao dịch này không còn nữa.")?;
     let tx = db::begin(&mut conn)?;
     for p in &paths {
@@ -388,7 +413,7 @@ fn add_images(state: State<AppState>, tx_id: String, paths: Vec<String>) -> R<us
 
 #[tauri::command]
 fn delete_image(state: State<AppState>, id: String) -> R<()> {
-    db::delete_image(&*lock(&state)?, &id)
+    db::delete_image(&*lock_w(&state)?, &id)
 }
 
 #[tauri::command]

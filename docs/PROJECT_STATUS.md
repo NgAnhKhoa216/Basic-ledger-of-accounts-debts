@@ -134,6 +134,11 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
 18. **Hồ sơ theo tuần trong mục, sổ theo tháng** (người dùng chốt 2026-12-23): trang mục có thêm lọc "Đã làm hồ sơ"; hai lọc hồ sơ
     gom theo tuần, mỗi tuần một tick "Đã làm hồ sơ tuần" (`calc::muc_week_ids` + `db::set_hoso`, một transaction).
     Sổ theo dõi thu chi có "Theo tháng": mọi tháng của năm đang chọn (`calc::year_days`, `calc::by_period`).
+19. **Phân quyền** (người dùng chốt 2026-12-26): ba quyền Admin / Nhân viên / Chỉ xem (schema v5, cột `users.role`,
+    tài khoản cũ nhất thành admin). Rust chặn theo `db::require`: nhân viên ghi, sửa, giải chi, làm hồ sơ, kiểm quỹ, hình;
+    chỉ admin xóa giao dịch, đổi cài đặt, danh mục, mục, thêm quỹ, khôi phục dữ liệu, quản lý tài khoản. Ai cũng tự đổi được
+    mật khẩu của mình. Luôn còn ít nhất một admin. Sổ theo tuần mỗi tuần một dòng, tick "Chi tiết" mới mở.
+    Quỹ cơ sở không hiện nhãn hay nhắc "chưa hồ sơ".
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.

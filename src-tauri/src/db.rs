@@ -196,6 +196,11 @@ const MIGRATIONS: &[&str] = &[
         INSERT INTO history (at, user, action, tx_id, before, after) VALUES (CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER), (SELECT v FROM app_session WHERE k = 'user'), 'xoa_hinh', OLD.tx_id, json_object('name', OLD.name), NULL);
     END;
     "#,
+    // v5: roles. The oldest account becomes admin; the others may write but not manage.
+    r#"
+    ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'nhanvien' CHECK (role IN ('admin','nhanvien','xem'));
+    UPDATE users SET role = 'admin' WHERE name = (SELECT name FROM users ORDER BY created_at LIMIT 1);
+    "#,
 ];
 
 pub fn latest_version() -> i64 {
@@ -729,13 +734,60 @@ fn hash_pw(salt: &str, pw: &str) -> String {
     h.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-pub fn list_users(conn: &Connection) -> Result<Vec<String>> {
-    let mut st = conn.prepare("SELECT name FROM users ORDER BY created_at").map_err(err)?;
-    let rows = st.query_map([], |r| r.get(0)).map_err(err)?;
-    rows.collect::<rusqlite::Result<Vec<String>>>().map_err(err)
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct UserInfo {
+    pub name: String,
+    /// "admin" (everything), "nhanvien" (ghi, sửa, giải chi; no xóa, cài đặt, dữ liệu, tài khoản) or "xem" (read only).
+    pub role: String,
 }
 
-/// Add an account, or set a new password when the name exists.
+pub fn list_users(conn: &Connection) -> Result<Vec<UserInfo>> {
+    let mut st = conn.prepare("SELECT name, role FROM users ORDER BY created_at").map_err(err)?;
+    let rows = st.query_map([], |r| Ok(UserInfo { name: r.get(0)?, role: r.get(1)? })).map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Need {
+    Read,
+    Write,
+    Admin,
+}
+
+/// Refuse when the logged-in account's role does not allow `need`. With no accounts, everything is allowed.
+pub fn require(conn: &Connection, need: Need) -> Result<()> {
+    let users = list_users(conn)?;
+    if users.is_empty() {
+        return Ok(());
+    }
+    let me = session_user(conn)?;
+    if me.is_empty() {
+        return Err("Cần đăng nhập trước.".into());
+    }
+    let role = users.iter().find(|u| u.name == me).map(|u| u.role.as_str()).unwrap_or("xem");
+    match need {
+        Need::Read => Ok(()),
+        Need::Write if role != "xem" => Ok(()),
+        Need::Write => Err("Tài khoản chỉ xem, không được sửa dữ liệu.".into()),
+        Need::Admin if role == "admin" => Ok(()),
+        Need::Admin => Err("Chỉ admin được làm việc này.".into()),
+    }
+}
+
+/// Give an account a role. The last admin cannot lose it.
+pub fn set_role(conn: &Connection, name: &str, role: &str) -> Result<()> {
+    if !["admin", "nhanvien", "xem"].contains(&role) {
+        return Err("Quyền không hợp lệ.".into());
+    }
+    let admins: Vec<String> = list_users(conn)?.into_iter().filter(|u| u.role == "admin").map(|u| u.name).collect();
+    if role != "admin" && admins.len() == 1 && admins[0].eq_ignore_ascii_case(name.trim()) {
+        return Err("Phải còn ít nhất một admin.".into());
+    }
+    conn.execute("UPDATE users SET role = ?2 WHERE name = ?1", params![name.trim(), role]).map_err(err)?;
+    Ok(())
+}
+
+/// Add an account (the first one is admin, later ones nhân viên), or set a new password when the name exists.
 pub fn put_user(conn: &Connection, name: &str, pw: &str, salt: &str, now_ms: i64) -> Result<()> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 40 {
@@ -745,7 +797,8 @@ pub fn put_user(conn: &Connection, name: &str, pw: &str, salt: &str, now_ms: i64
         return Err("Mật khẩu ít nhất 4 ký tự.".into());
     }
     conn.execute(
-        "INSERT INTO users (name, salt, hash, created_at) VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO users (name, salt, hash, created_at, role)
+         VALUES (?1, ?2, ?3, ?4, (SELECT CASE WHEN COUNT(*) = 0 THEN 'admin' ELSE 'nhanvien' END FROM users))
          ON CONFLICT(name) DO UPDATE SET salt = excluded.salt, hash = excluded.hash",
         params![name, salt, hash_pw(salt, pw), now_ms],
     )
@@ -753,7 +806,14 @@ pub fn put_user(conn: &Connection, name: &str, pw: &str, salt: &str, now_ms: i64
     Ok(())
 }
 
+/// Remove an account. The last admin goes only together with every other account.
 pub fn delete_user(conn: &Connection, name: &str) -> Result<()> {
+    let users = list_users(conn)?;
+    let admins = users.iter().filter(|u| u.role == "admin").count();
+    let is_admin = users.iter().any(|u| u.role == "admin" && u.name.eq_ignore_ascii_case(name.trim()));
+    if is_admin && admins == 1 && users.len() > 1 {
+        return Err("Đây là admin cuối cùng. Cho tài khoản khác quyền admin trước, hoặc xóa các tài khoản khác.".into());
+    }
     conn.execute("DELETE FROM users WHERE name = ?1", [name]).map_err(err)?;
     Ok(())
 }

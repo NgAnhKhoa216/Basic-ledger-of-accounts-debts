@@ -1,11 +1,15 @@
 // Đăng nhập, tài khoản (in "Số dư đầu và danh mục") and "Lịch sử sửa chữa".
 // The login turns on once the first account is added; Rust refuses data commands until someone logs in.
-import { api, type AuthState, type HistoryRow } from "./api";
+import { api, type AuthState, type HistoryRow, type Role } from "./api";
 import { confirmDialog } from "./data";
 import { app } from "./state";
 import { $, dmy, errText, esc, FUNDS, money, toast } from "./util";
 
-export let auth: AuthState = { loginOn: false, user: "", users: [] };
+export let auth: AuthState = { loginOn: false, user: "", role: "admin", users: [] };
+
+export const ROLES: Record<Role, string> = { admin: "Admin", nhanvien: "Nhân viên", xem: "Chỉ xem" };
+const ROLE_HELP = "Admin: làm mọi việc, quản lý tài khoản. Nhân viên: ghi, sửa giao dịch, giải chi, làm hồ sơ; không xóa giao dịch, không đổi cài đặt, mục, dữ liệu. Chỉ xem: xem và xuất file.";
+export const isAdmin = () => auth.role === "admin";
 
 /** Header and start-screen lines that name who is logged in. */
 function showWho(): void {
@@ -15,6 +19,8 @@ function showWho(): void {
   $("btnLogout").title = "Đăng xuất " + auth.user;
   $("whoLine").hidden = !on;
   $("whoName").textContent = "Đang đăng nhập: " + auth.user;
+  // CSS hides what the role may not do; Rust refuses it anyway.
+  document.body.dataset.role = auth.role;
 }
 
 /** Resolves once nobody needs to log in, or the right password was typed. */
@@ -25,7 +31,7 @@ export async function ensureLogin(): Promise<void> {
   $("shell").hidden = true;
   $("chooser").hidden = true;
   $("loginScreen").hidden = false;
-  $("loginName").innerHTML = auth.users.map((u) => "<option>" + esc(u) + "</option>").join("");
+  $("loginName").innerHTML = auth.users.map((u) => "<option>" + esc(u.name) + "</option>").join("");
   $<HTMLInputElement>("loginPw").value = "";
   $("loginErr").textContent = "";
   setTimeout(() => $("loginPw").focus(), 50);
@@ -58,26 +64,48 @@ export async function logout(): Promise<void> {
 // ---------- tài khoản ----------
 
 export function renderAccounts(): void {
+  const admin = isAdmin();
+  const list = admin ? auth.users : auth.users.filter((u) => u.name === auth.user);
   $("accCard").innerHTML = '<div class="label">Tài khoản đăng nhập</div>' +
     '<p class="small muted" style="margin:6px 0 10px">' + (auth.loginOn
-      ? "Mở app phải đăng nhập. Lịch sử sửa chữa ghi tên người làm."
-      : "Chưa có tài khoản nên app mở không cần đăng nhập. Thêm tài khoản đầu tiên để bật đăng nhập.") + "</p>" +
-    (auth.users.length ? '<div class="table-wrap" style="margin-top:0"><table><tbody>' + auth.users.map((u) =>
-      "<tr><td>" + esc(u) + (u === auth.user ? ' <span class="tag">đang dùng</span>' : "") + '</td><td class="r">' +
-      '<button class="btn ghost small" type="button" data-acc-pw="' + esc(u) + '">Đổi mật khẩu</button>' +
-      '<button class="btn ghost small" type="button" data-acc-del="' + esc(u) + '">Xóa</button></td></tr>').join("") + "</tbody></table></div>" : "") +
-    '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-acc-add="1">+ Thêm tài khoản</button></div>';
+      ? "Mở app phải đăng nhập. Lịch sử sửa chữa ghi tên người làm." + (admin ? " " + ROLE_HELP : "")
+      : "Chưa có tài khoản nên app mở không cần đăng nhập. Thêm tài khoản đầu tiên để bật đăng nhập, tài khoản này là admin.") + "</p>" +
+    list.map((u) =>
+      '<div class="acc-row"><div class="acc-name">' + esc(u.name) + (u.name === auth.user ? ' <span class="tag">đang dùng</span>' : "") + "</div>" +
+      (admin
+        ? '<select class="acc-role" data-acc-role="' + esc(u.name) + '" aria-label="Quyền của ' + esc(u.name) + '">' +
+          (Object.keys(ROLES) as Role[]).map((r) => "<option value='" + r + "'" + (r === u.role ? " selected" : "") + ">" + ROLES[r] + "</option>").join("") + "</select>"
+        : '<span class="tag">' + ROLES[u.role] + "</span>") +
+      '<div class="acc-btns"><button class="btn ghost small" type="button" data-acc-pw="' + esc(u.name) + '">Đổi mật khẩu</button>' +
+      (admin ? '<button class="btn ghost small" type="button" data-acc-del="' + esc(u.name) + '">Xóa</button>' : "") + "</div></div>").join("") +
+    (admin ? '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-acc-add="1">+ Thêm tài khoản</button></div>' : "");
+}
+
+async function onRoleChange(sel: HTMLSelectElement): Promise<void> {
+  try {
+    auth = await api.saveUser(sel.dataset.accRole!, "", sel.value as Role);
+    showWho();
+    toast("Đã đổi quyền " + sel.dataset.accRole + " thành " + ROLES[sel.value as Role]);
+  } catch (e) {
+    toast(errText(e));
+  }
+  renderAccounts();
 }
 
 async function askAccount(name: string | null): Promise<void> {
   const ok = await confirmDialog(name ? "Đổi mật khẩu" : "Thêm tài khoản",
     (name ? "<p style='margin:0 0 10px'>Tài khoản <b>" + esc(name) + "</b></p>"
-      : '<label class="field"><span>Tên đăng nhập</span><input type="text" id="accName" maxlength="40" placeholder="Ví dụ: Đức"></label>') +
-    '<label class="field" style="margin-top:10px"><span>Mật khẩu (ít nhất 4 ký tự)</span><input type="password" id="accPw" autocomplete="new-password"></label>' +
-    (auth.loginOn ? "" : '<p class="small muted" style="margin:8px 0 0">Sau khi thêm, lần mở app sau phải đăng nhập.</p>'), name ? "Lưu" : "Thêm");
+      : '<label class="field"><span>Tên đăng nhập</span><input type="text" id="accName" maxlength="40" placeholder="Ví dụ: Đức"></label>' +
+        (auth.loginOn ? '<label class="field" style="margin-top:10px"><span>Quyền</span><select id="accRole">' +
+          (Object.keys(ROLES) as Role[]).map((r) => "<option value='" + r + "'" + (r === "nhanvien" ? " selected" : "") + ">" + ROLES[r] + "</option>").join("") + "</select></label>" : "")) +
+    '<label class="field" style="margin-top:10px"><span>Mật khẩu mới (ít nhất 4 ký tự)</span><input type="password" id="accPw" autocomplete="new-password"></label>' +
+    (auth.loginOn ? "" : '<p class="small muted" style="margin:8px 0 0">Tài khoản đầu tiên là admin. Sau khi thêm, lần mở app sau phải đăng nhập.</p>'), name ? "Lưu" : "Thêm");
   if (!ok) return;
+  const pw = $<HTMLInputElement>("accPw").value;
+  if (pw.length < 4) { toast("Mật khẩu ít nhất 4 ký tự."); return; }
   try {
-    auth = await api.saveUser(name ?? $<HTMLInputElement>("accName").value, $<HTMLInputElement>("accPw").value);
+    const role = !name && auth.loginOn ? $<HTMLSelectElement>("accRole").value as Role : null;
+    auth = await api.saveUser(name ?? $<HTMLInputElement>("accName").value, pw, role);
     showWho();
     toast(name ? "Đã đổi mật khẩu" : "Đã thêm tài khoản");
   } catch (e) {
@@ -181,6 +209,7 @@ export async function showTxHistory(txId: string): Promise<void> {
 
 export function wireAuth(onLogout: () => void): void {
   $("accCard").addEventListener("click", (e) => void onAccClick(e));
+  $("accCard").addEventListener("change", (e) => { const t = e.target as HTMLElement; if (t.matches("[data-acc-role]")) void onRoleChange(t as HTMLSelectElement); });
   document.querySelectorAll<HTMLElement>("[data-logout]").forEach((b) => b.addEventListener("click", () => void (async () => {
     if (await confirmDialog("Đăng xuất", "<p style='margin:0'>Đăng xuất <b>" + esc(auth.user) + "</b>? Lần sau mở sổ phải nhập mật khẩu.</p>", "Đăng xuất")) onLogout();
   })()));

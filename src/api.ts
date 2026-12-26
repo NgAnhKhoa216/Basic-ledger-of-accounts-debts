@@ -82,7 +82,8 @@ export interface RefundRow { t: Tx; steps: Step[]; week: string }
 /** One giải chi group: one mục ("Mua ngoài", "Quỹ nóng", an added mục) of one week. */
 export interface RefundGroup { name: string; label: string; fund: Fund | null; total: number; ids: string[]; rows: RefundRow[] }
 export interface DayRow { date: string; to: string; start: number | null; thu: number; chi: number; end: number | null; items: { t: Tx; e: number }[] }
-export interface AuthState { loginOn: boolean; user: string; users: string[] }
+export type Role = "admin" | "nhanvien" | "xem";
+export interface AuthState { loginOn: boolean; user: string; role: Role | ""; users: { name: string; role: Role }[] }
 export interface HistoryRow { id: number; at: number; user: string; action: string; txId: string; before: string | null; after: string | null }
 export interface TxImage { id: string; txId: string; name: string; mime: string; data: string; createdAt: number }
 export interface CountResult { total: number; book: number | null; diff: number | null }
@@ -140,7 +141,7 @@ export const api = {
   authState: () => invoke<AuthState>("auth_state"),
   login: (name: string, password: string) => invoke<AuthState>("login", { name, password }),
   logout: () => invoke<AuthState>("logout"),
-  saveUser: (name: string, password: string) => invoke<AuthState>("save_user", { name, password }),
+  saveUser: (name: string, password: string, role: Role | null = null) => invoke<AuthState>("save_user", { name, password, role }),
   deleteUser: (name: string) => invoke<AuthState>("delete_user", { name }),
   history: (txId: string | null) => invoke<HistoryRow[]>("get_history", { txId }),
   images: (txId: string) => invoke<TxImage[]>("get_images", { txId }),

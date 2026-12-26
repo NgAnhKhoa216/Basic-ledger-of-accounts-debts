@@ -13,7 +13,7 @@ import { renderSettings, wireSettings } from "./settings";
 import { app } from "./state";
 import {
   $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, groupName, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
-  shown, signed, statusTag, toast,
+  shown, signed, toast, waitTag,
 } from "./util";
 import { addMuc, deleteMuc, maTable, onMaClick, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
 
@@ -25,7 +25,8 @@ async function renderOverview(): Promise<void> {
   const o = await api.overview();
   // Only the picked fund's items; a transfer shows in both funds.
   const mine = (t: Tx) => !app.mode || t.fund === app.mode || t.from === app.mode || t.to === app.mode;
-  o.reminders = o.reminders.filter((r) => mine(r.t));
+  // Quỹ cơ sở keeps no hồ sơ: only weekly funds are reminded of one.
+  o.reminders = o.reminders.filter((r) => mine(r.t) && (r.kind !== "hoso" || isWeekly(r.t.fund)));
   o.recent = o.recent.filter(mine);
   // Each fund is its own cash flow: the overview shows the fund being worked on.
   $("fundCards").innerHTML = o.funds.filter((s) => !app.mode || s.fund === app.mode).map((s) => {
@@ -36,7 +37,7 @@ async function renderOverview(): Promise<void> {
         '<div class="small muted">Số dư tính từ ' + dmy(s.cfg.ngay) + "</div>" +
         '<div class="kv"><span>Thu tháng này</span><span class="in">' + money(s.month.thu) + "</span>" +
         '<span>Chi tháng này</span><span class="out">' + money(s.month.chi) + "</span>" +
-        (weekly || s.pendingHoso ? "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" : "") +
+        (weekly ? "<span>Chứng từ chưa làm hồ sơ</span><span>" + s.pendingHoso + " dòng</span>" : "") +
         (weekly || s.waitingCount ? "<span>Chờ giải chi</span><span>" + s.waitingCount + " khoản · " + money(s.waitingTotal) + "</span>" : "") + "</div>";
     return '<article class="card fund lane-' + (weekly ? "q5" : "qcs") + '"><div class="label">' + esc(FUNDS[s.fund]) + '</div><div class="small muted" style="margin-top:2px">' +
       fundDesc(s.fund) + "</div>" + body +
@@ -137,15 +138,15 @@ async function renderLedger(): Promise<void> {
       (l.hasCfg ? "Thử bỏ bớt bộ lọc tháng hoặc từ khóa, hoặc bấm “+ Ghi giao dịch”." : "Nhập số dư đầu trước.") + "</div></td></tr>";
     return;
   }
-  $("ledgerBody").innerHTML = l.rows.map(({ t, e, sub, steps, waiting }) =>
-    '<tr data-id="' + esc(remember(t)) + '"' + (steps.length && !t.hoso ? ' class="pending"' : "") + ">" +
+  $("ledgerBody").innerHTML = l.rows.map(({ t, e, sub, waiting }) =>
+    '<tr data-id="' + esc(remember(t)) + '">' +
     '<td class="num">' + dmy(t.date) + "</td>" +
     "<td>" + nd(t) + '<div class="small muted">' + esc(sub) + "</div></td>" +
     '<td class="r in">' + (e > 0 ? money(e) : "") + "</td>" +
     '<td class="r out">' + (e < 0 ? money(-e) : "") + "</td>" +
     '<td class="r ' + (e >= 0 ? "in" : "out") + '"><b>' + signed(e) + "</b></td>" +
     "<td>" + esc(t.nguoigd) + "</td>" +
-    "<td>" + statusTag(t, waiting) + (t.ghichu ? '<div class="small muted">' + esc(t.ghichu) + "</div>" : "") + "</td></tr>"
+    "<td>" + waitTag(waiting) + (t.ghichu ? '<div class="small muted">' + esc(t.ghichu) + "</div>" : "") + "</td></tr>"
   ).join("");
 }
 
@@ -163,7 +164,7 @@ async function renderLedgerWeeks(): Promise<void> {
     : weeks.length
       ? weeks.length + " tuần · tổng thu " + money(totThu) + " · tổng chi " + money(totChi) + " · số dư hiện tại " + money(v.balance) + " · tick “Chi tiết” để xem từng khoản"
       : "Chưa có tuần nào trong bộ lọc.";
-  $("ledgerHead").innerHTML = "<th>Ngày</th><th>Nội dung</th><th class='r'>Thu</th><th class='r'>Chi</th><th class='r'>Số tiền</th><th>Người giao dịch</th><th>Ghi chú</th><th>Chi tiết</th>";
+  $("ledgerHead").innerHTML = "<th>Ngày</th><th>Nội dung</th><th class='r'>Thu</th><th class='r'>Chi</th><th class='r'>Số tiền</th><th>Người GD</th><th>Ghi chú</th><th></th>";
   const rows: string[] = [];
   for (const w of weeks) {
     const open = !!ledgerOpen[w.key];
@@ -171,13 +172,15 @@ async function renderLedgerWeeks(): Promise<void> {
       ? '<span class="tag chuyen">Chưa hồ sơ ' + money(w.unpaid) + "</span>"
       : '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>';
     rows.push('<tr class="weekrow"><td class="num"><b>' + dmy(w.endDate) + "</b></td>" +
-      "<td><b>" + esc("Tuần " + dm(w.key) + " - " + dm(w.endDate)) + '</b> <span class="small muted">· ' + w.items.length + " dòng</span></td>" +
+      "<td><b>" + esc("Tuần " + dm(w.key) + " - " + dm(w.endDate)) + '</b> <span class="small muted">· ' + w.items.length + " khoản</span></td>" +
       '<td class="r in">' + (w.thu ? money(w.thu) : "") + "</td>" +
       '<td class="r out">' + (w.chi ? money(w.chi) : "") + "</td>" +
       '<td class="r ' + (w.thu - w.chi >= 0 ? "in" : "out") + '"><b>' + signed(w.thu - w.chi) + "</b></td>" +
       "<td></td><td>" + note + "</td>" +
-      '<td><label class="check"><input type="checkbox" data-ledger-week="' + esc(w.key) + '"' + (open ? " checked" : "") + "> Chi tiết</label></td></tr>");
+      '<td><label class="check nowrap"><input type="checkbox" data-ledger-week="' + esc(w.key) + '"' + (open ? " checked" : "") + "> Chi tiết</label></td></tr>");
     // Each week gives one line per mục (same split as giải chi, Rust calc::group_name), then money in.
+    // Closed weeks stay one line; "Chi tiết" opens the mục lines and their khoản.
+    if (!open) continue;
     const outs = w.items.filter((x) => x.e < 0);
     const branches = [
       ...[...app.muc, FUNDS[f]].map((cat) => ({ cat, cls: "out", items: outs.filter((x) => (x.t.type === "chi" ? groupName(x.t, app.muc) : FUNDS[f]) === cat) })),
@@ -198,7 +201,6 @@ async function renderLedgerWeeks(): Promise<void> {
         '<td class="r out">' + (br.cls === "out" ? money(sum) : "") + "</td>" +
         '<td class="r ' + br.cls + '"><b>' + signed(br.cls === "in" ? sum : -sum) + "</b></td>" +
         "<td></td><td>" + cnote + "</td><td></td></tr>");
-      if (!open) continue;
       // Mua ngoài opens as its goods table, ready to copy or save as a picture.
       if (br.cat.toLowerCase().startsWith("mua ngoài")) {
         rows.push('<tr class="ma-row"><td colspan="8">' + maTable(w.key, range, br.items.map((x) => x.t)) + "</td></tr>");
@@ -377,7 +379,7 @@ async function showChooser(): Promise<void> {
   }
   $("pickGrid").innerHTML = app.funds.map((f) => {
     const s = o?.funds.find((x) => x.fund === f.code);
-    const n = o ? o.reminders.filter((r) => r.t.fund === f.code).length : 0;
+    const n = o ? o.reminders.filter((r) => r.t.fund === f.code && (r.kind !== "hoso" || f.weekly)).length : 0;
     return '<button class="pick lane-' + (f.weekly ? "q5" : "qcs") + '" type="button" data-pick="' + esc(f.code) + '">' +
       '<span class="pick-badge"' + (n ? "" : " hidden") + ">" + n + "</span>" +
       '<span class="pick-name">' + esc(f.name) + "</span>" +

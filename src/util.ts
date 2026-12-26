@@ -109,10 +109,6 @@ export function waitTag(waiting: boolean): string {
   return waiting ? ' <span class="tag chuyen">Chờ giải chi</span>' : "";
 }
 
-/** Status column of the ledger. The HTML called a missing statusTag(); this is what it was meant to show. */
-export function statusTag(t: Tx, waiting: boolean): string {
-  return (t.type === "chi" ? hosoTag(t) : "") + waitTag(waiting);
-}
 
 /** Tx objects of the rows currently on screen, so a click can open the edit sheet. */
 export const shown = new Map<string, Tx>();

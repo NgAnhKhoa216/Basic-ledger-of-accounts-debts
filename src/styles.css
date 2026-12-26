@@ -307,3 +307,18 @@ body { padding-left: 24px; padding-right: 24px; }
 .pic-view figcaption { color: #fff; }
 .login-box { width: min(420px, 100%); }
 #picScrim { align-items: center; z-index: 70; }
+
+/* Tài khoản: one line per account, wraps instead of scrolling sideways. */
+.acc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.acc-name { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.acc-role { width: auto; padding: 6px 8px; }
+.acc-btns { display: flex; gap: 6px; }
+
+/* What a role may not do is hidden; Rust refuses it anyway. */
+body[data-role="xem"] #btnNew, body[data-role="xem"] #eSave, body[data-role="xem"] #ePicAdd,
+body[data-role="xem"] #btnSaveCount, body[data-role="xem"] .hs-tick,
+body:not([data-role="admin"]) #eDelete, body:not([data-role="admin"]) #btnRestore,
+body:not([data-role="admin"]) #btnMucDel, body:not([data-role="admin"]) [data-muc-add],
+body:not([data-role="admin"]) [data-add-fund], body:not([data-role="admin"]) #cfgCard,
+body:not([data-role="admin"]) #catCard { display: none !important; }
+.nowrap { white-space: nowrap; }
