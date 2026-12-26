@@ -20,6 +20,8 @@ secrets/
 /bin/
 /obj/
 /target/
+/src-tauri/target/
+/src-tauri/gen/
 /coverage/
 
 # Editors / OS
