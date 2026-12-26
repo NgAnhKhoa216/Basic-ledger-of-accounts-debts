@@ -168,9 +168,24 @@ async function renderLedgerWeeks(): Promise<void> {
   const rows: string[] = [];
   for (const w of weeks) {
     const open = !!ledgerOpen[w.key];
-    const note = !w.outs ? "" : w.unpaid
-      ? '<span class="tag chuyen">Chưa hồ sơ ' + money(w.unpaid) + "</span>"
-      : '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>';
+    // Each week gives one line per mục (same split as giải chi, Rust calc::group_name), then money in.
+    const outs = w.items.filter((x) => x.e < 0);
+    const branches = [
+      ...[...app.muc, FUNDS[f]].map((cat) => ({ cat, cls: "out", items: outs.filter((x) => (x.t.type === "chi" ? groupName(x.t, app.muc) : FUNDS[f]) === cat) })),
+      { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
+    ];
+    const span = (items: { t: Tx }[]) => {
+      const d = items.map((x) => x.t.date).sort();
+      return d[0] === d[d.length - 1] ? dm(d[0]) : dm(d[0]) + " - " + dm(d[d.length - 1]);
+    };
+    const doneTag = (items: { t: Tx }[]) => {
+      const done = items.filter((x) => x.t.hoso).length;
+      return done === items.length ? '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>'
+        : '<span class="tag chuyen">' + done + "/" + items.length + " hồ sơ</span>";
+    };
+    // The closed week names each mục with its days and hồ sơ, so it reads without opening.
+    const note = branches.filter((br) => br.cls === "out" && br.items.length).map((br) =>
+      '<div class="wk-note"><span>' + esc(br.cat + " " + span(br.items)) + "</span> " + doneTag(br.items) + "</div>").join("");
     rows.push('<tr class="weekrow"><td class="num"><b>' + dmy(w.endDate) + "</b></td>" +
       "<td><b>" + esc("Tuần " + dm(w.key) + " - " + dm(w.endDate)) + '</b> <span class="small muted">· ' + w.items.length + " khoản</span></td>" +
       '<td class="r in">' + (w.thu ? money(w.thu) : "") + "</td>" +
@@ -178,23 +193,13 @@ async function renderLedgerWeeks(): Promise<void> {
       '<td class="r ' + (w.thu - w.chi >= 0 ? "in" : "out") + '"><b>' + signed(w.thu - w.chi) + "</b></td>" +
       "<td></td><td>" + note + "</td>" +
       '<td><label class="check nowrap"><input type="checkbox" data-ledger-week="' + esc(w.key) + '"' + (open ? " checked" : "") + "> Chi tiết</label></td></tr>");
-    // Each week gives one line per mục (same split as giải chi, Rust calc::group_name), then money in.
     // Closed weeks stay one line; "Chi tiết" opens the mục lines and their khoản.
     if (!open) continue;
-    const outs = w.items.filter((x) => x.e < 0);
-    const branches = [
-      ...[...app.muc, FUNDS[f]].map((cat) => ({ cat, cls: "out", items: outs.filter((x) => (x.t.type === "chi" ? groupName(x.t, app.muc) : FUNDS[f]) === cat) })),
-      { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
-    ];
     for (const br of branches) {
       if (!br.items.length) continue;
       const sum = br.items.reduce((s, x) => s + Math.abs(x.e), 0);
-      const done = br.items.filter((x) => x.t.hoso).length;
-      const dates = br.items.map((x) => x.t.date).sort();
-      const range = dates[0] === dates[dates.length - 1] ? dm(dates[0]) : dm(dates[0]) + " - " + dm(dates[dates.length - 1]);
-      const cnote = br.cls === "in" ? ""
-        : done === br.items.length ? '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>'
-        : '<span class="tag chuyen">' + done + "/" + br.items.length + " hồ sơ</span>";
+      const range = span(br.items);
+      const cnote = br.cls === "in" ? "" : doneTag(br.items);
       rows.push('<tr class="catrow"><td></td>' +
         '<td style="padding-left:22px">' + esc(br.cat + " ngày " + range) + ' <span class="small muted">· ' + br.items.length + " khoản</span></td>" +
         '<td class="r in">' + (br.cls === "in" ? money(sum) : "") + "</td>" +

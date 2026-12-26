@@ -322,3 +322,4 @@ body:not([data-role="admin"]) #btnMucDel, body:not([data-role="admin"]) [data-mu
 body:not([data-role="admin"]) [data-add-fund], body:not([data-role="admin"]) #cfgCard,
 body:not([data-role="admin"]) #catCard { display: none !important; }
 .nowrap { white-space: nowrap; }
+.wk-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12.5px; margin: 2px 0; }
