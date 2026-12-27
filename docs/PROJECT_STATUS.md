@@ -139,6 +139,11 @@ dữ liệu SQLite trên máy, offline, tiếng Việt, giữ nguyên nghiệp v
     chỉ admin xóa giao dịch, đổi cài đặt, danh mục, mục, thêm quỹ, khôi phục dữ liệu, quản lý tài khoản. Ai cũng tự đổi được
     mật khẩu của mình. Luôn còn ít nhất một admin. Sổ theo tuần mỗi tuần một dòng, tick "Chi tiết" mới mở.
     Quỹ cơ sở không hiện nhãn hay nhắc "chưa hồ sơ".
+20. **Khoản mượn** (người dùng chốt 2026-12-27): form ghi giao dịch có "Mượn" (cho mượn: dòng chi; đi mượn: dòng thu;
+    danh mục `LOAN_CAT` "Mượn tiền", không giải chi, không hồ sơ). Bảng `loans` (schema v6, không khóa ngoại vì put_tx là
+    INSERT OR REPLACE). Tick "Đã trả" hỏi ngày trả và ghi dòng trả đúng ngày đó, cả khoản; bỏ tick (xóa dòng trả) chỉ admin.
+    Khoản chưa trả treo trên Tổng quan; tab "Khoản mượn" có đủ. Sao lưu JSON có "khoanMuon".
+    Sổ theo dõi thu chi: mỗi kỳ một dòng, tick "Chi tiết" mới hiện từng khoản.
 
 ### Giữ nguyên như HTML (cố ý, ghi lại để không ai "sửa nhầm")
 - "Thu/Chi tháng này" ở Tổng quan và Nhắc nhở **không** áp ngày bắt đầu theo dõi; số dư thì có.

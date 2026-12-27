@@ -8,7 +8,8 @@ import { app } from "./state";
 import { $, errText, esc, isWeekly, money, show, toast } from "./util";
 
 let editing: Tx | null = null;
-let entryType: TxType = "thu";
+/** "muon" writes a khoản mượn (its own row plus the loan) instead of a plain transaction. */
+let entryType: TxType | "muon" = "thu";
 let pendingDelete = false;
 /** Pictures already saved with the row, and files picked to attach on "Lưu". */
 let pics: TxImage[] = [];
@@ -66,15 +67,29 @@ function updateChoVisibility(): void {
   $("eCatWrap").hidden = entryType === "chuyen" || plain;
 }
 
-export function setEntryType(t: TxType): void {
+export function setEntryType(t: TxType | "muon"): void {
   entryType = t;
   $("eType").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.t === t)));
   const transfer = t === "chuyen";
+  const loan = t === "muon";
   show("eFundWrap", !transfer);
   show("eFromWrap", transfer);
   show("eToWrap", transfer);
   $<HTMLInputElement>("eContent").placeholder = transfer ? "Ví dụ: Mượn quỹ để mua hàng" : "Ví dụ: Mua đồ cúng đầu năm";
   updateChoVisibility();
+  $("entryScrim").querySelector(".sheet")!.classList.toggle("loan", loan);
+  $("eDateLabel").textContent = loan ? "Ngày mượn" : "Ngày chứng từ";
+  $("eAmountLabel").textContent = loan ? "Số tiền (đ)" : "Đơn giá (đ)";
+  updateLoanWho();
+  if (loan) {
+    $("eCatWrap").hidden = true;
+    $("eDoneWrap").hidden = true;
+    $("eChoWrap").hidden = true;
+  }
+}
+
+function updateLoanWho(): void {
+  $("eWhoLabel").textContent = entryType !== "muon" ? "Người giao dịch" : val("eLoanDir") === "cho" ? "Ai mượn" : "Mượn của ai";
 }
 
 export function openEntry(t: Tx | null, fund: Fund = "qcs"): void {
@@ -84,6 +99,9 @@ export function openEntry(t: Tx | null, fund: Fund = "qcs"): void {
   pendingDelete = false;
   $("eDelete").textContent = "Xóa";
   $("eDelete").hidden = !t;
+  // A loan is written once here; afterwards its rows are edited like any other, and it is paid back from "Khoản mượn".
+  $("eTypeLoan").hidden = !!t;
+  $<HTMLSelectElement>("eLoanDir").value = "cho";
   const set = (id: string, v: string | number) => ($<HTMLInputElement>(id).value = String(v));
   set("eDate", t ? t.date : app.today);
   set("eQty", t && t.qty ? t.qty : 1);
@@ -130,12 +148,26 @@ async function saveEntry(): Promise<void> {
     return;
   }
   btn.disabled = true;
+  if (entryType === "muon") {
+    try {
+      if (!val("eWho").trim()) throw "Nhập tên người mượn hoặc cho mượn.";
+      const l = await api.addLoan(val("eFund") as Fund, val("eLoanDir") as "cho" | "muon", val("eWho"), Math.round(price), val("eDate"), val("eNote"));
+      closeEntry();
+      toast("Đã ghi khoản mượn " + money(l.amount) + " · " + l.person);
+      await app.refresh();
+    } catch (e) {
+      $("eErr").textContent = errText(e);
+    } finally {
+      btn.disabled = false;
+    }
+    return;
+  }
   try {
     const cat = isTransfer || $("eCatWrap").hidden ? "" : pickedCategory();
     await api.saveTx({
       id: editing ? editing.id : null,
       date: val("eDate"),
-      type: entryType,
+      type: entryType as TxType,
       fund: isTransfer ? null : (val("eFund") as Fund),
       from: isTransfer ? (val("eFrom") as Fund) : null,
       to: isTransfer ? (val("eTo") as Fund) : null,
@@ -250,7 +282,8 @@ export function wireEntry(): void {
   $("eSave").addEventListener("click", () => void saveEntry());
   $("eDelete").addEventListener("click", () => void deleteEntry());
   $("eType").querySelectorAll("button").forEach((b) =>
-    b.addEventListener("click", () => setEntryType(b.dataset.t as TxType)));
+    b.addEventListener("click", () => setEntryType(b.dataset.t as TxType | "muon")));
+  $("eLoanDir").addEventListener("change", updateLoanWho);
   $("eFund").addEventListener("change", updateChoVisibility);
   $("eCat").addEventListener("change", () => {
     updateCatNew();

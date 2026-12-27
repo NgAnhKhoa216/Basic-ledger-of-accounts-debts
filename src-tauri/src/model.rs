@@ -242,6 +242,24 @@ pub const DEFAULT_CATEGORIES: [&str; 11] = [
 /// Shop code used in the week labels ("DBT - Mua ngoài").
 pub const MA_CS: &str = "DBT";
 
+/// Danh mục of the rows a khoản mượn writes. They never wait for giải chi and need no hồ sơ.
+pub const LOAN_CAT: &str = "Mượn tiền";
+
+/// A khoản mượn: the row that moved the money (`tx_id`) and, once paid back, the row that moved it back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Loan {
+    pub id: String,
+    pub tx_id: String,
+    /// "cho": the fund lent the money (chi, paid back by a thu). "muon": the fund borrowed it (thu, paid back by a chi).
+    pub dir: String,
+    pub person: String,
+    /// Empty while not paid back.
+    #[serde(default)]
+    pub back_tx: String,
+    pub created_at: i64,
+}
+
 /// True if `s` is a real calendar date written as YYYY-MM-DD.
 pub fn valid_date(s: &str) -> bool {
     s.len() == 10 && chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d").is_ok()

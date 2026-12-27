@@ -55,6 +55,7 @@
     <div class="lane">
       <div class="lane-name">Chung</div>
       <button class="tab" role="tab" data-tab="theodoi" aria-selected="false">Sổ theo dõi thu chi</button>
+      <button class="tab" role="tab" data-tab="muon" aria-selected="false">Khoản mượn</button>
       <button class="tab" role="tab" data-tab="kiem" aria-selected="false">Kiểm quỹ</button>
       <button class="tab" role="tab" data-tab="caidat" aria-selected="false">Cài đặt và tài khoản</button>
       <button class="tab" role="tab" data-tab="lichsu" aria-selected="false">Lịch sử sửa chữa</button>
@@ -83,6 +84,7 @@
     <div class="row" style="margin-top:14px">
       <button class="btn" type="button" id="btnTransfer">Chuyển / mượn giữa các quỹ</button>
     </div>
+    <div id="loanCard" class="card" hidden style="margin-top:14px"></div>
     <div id="remindCard" class="card" hidden style="margin-top:14px"></div>
     <div class="card" style="margin-top:14px">
       <div class="row spread"><h2 style="font-size:15px">Giao dịch gần đây</h2><button class="btn ghost small" type="button" data-goto="so">Xem sổ đầy đủ</button></div>
@@ -194,6 +196,17 @@
   </section>
 
   <!-- SỔ THEO DÕI: thu chi theo ngày hoặc tuần, có nội dung từng khoản -->
+  <section class="panel" id="p-muon" role="tabpanel" hidden>
+    <div class="card"><div class="small" id="loanSummary"></div></div>
+    <div class="table-wrap" style="margin-top:12px">
+      <table>
+        <thead><tr><th>Ngày mượn</th><th>Ai mượn</th><th class="r">Số tiền</th><th>Trả</th></tr></thead>
+        <tbody id="loanBody"></tbody>
+      </table>
+    </div>
+    <p class="small muted" style="margin-top:10px">Dòng nền vàng là khoản chưa trả. Tick “Đã trả” để ghi ngày trả, sổ quỹ ghi dòng trả đúng ngày đó.</p>
+  </section>
+
   <section class="panel" id="p-theodoi" role="tabpanel" hidden>
     <div class="card">
       <div class="row spread" style="align-items:flex-end">
@@ -212,7 +225,7 @@
     </div>
     <div class="table-wrap" style="margin-top:12px">
       <table style="min-width:760px">
-        <thead><tr><th id="repHeadDate">Ngày</th><th>Nội dung</th><th class="r">Đầu kỳ</th><th class="r">Thu</th><th class="r">Chi</th><th class="r">Cuối kỳ</th></tr></thead>
+        <thead><tr><th id="repHeadDate">Ngày</th><th>Nội dung</th><th class="r">Đầu kỳ</th><th class="r">Thu</th><th class="r">Chi</th><th class="r">Cuối kỳ</th><th></th></tr></thead>
         <tbody id="repBody"></tbody>
       </table>
     </div>
@@ -255,13 +268,17 @@
       <button type="button" data-t="thu" aria-pressed="true">Thu</button>
       <button type="button" data-t="chi" aria-pressed="false">Chi</button>
       <button type="button" data-t="chuyen" aria-pressed="false">Chuyển quỹ</button>
+      <button type="button" data-t="muon" aria-pressed="false" id="eTypeLoan">Mượn</button>
     </div>
     <div class="form-grid" style="margin-top:14px">
-      <label class="field"><span>Ngày chứng từ</span><input type="date" id="eDate"></label>
-      <label class="field"><span>Số lượng</span><input type="number" id="eQty" inputmode="numeric" min="1" step="1" value="1"></label>
-      <label class="field"><span>Đơn vị tính</span><input type="text" id="eDvt" maxlength="20" placeholder="chai, lon, cái…"></label>
-      <label class="field"><span>Đơn giá (đ)</span><input type="number" id="eAmount" inputmode="numeric" min="0" step="1000" placeholder="0"></label>
-      <div class="field"><span>Thành tiền</span><div class="num" id="eTotal" style="min-height:40px;display:flex;align-items:center;font-weight:700">0 đ</div></div>
+      <label class="field"><span id="eDateLabel">Ngày chứng từ</span><input type="date" id="eDate"></label>
+      <div class="field loan-only" id="eLoanDirWrap"><span>Loại</span>
+        <select id="eLoanDir"><option value="cho">Cho mượn (tiền ra)</option><option value="muon">Đi mượn (tiền vào)</option></select>
+      </div>
+      <label class="field not-loan"><span>Số lượng</span><input type="number" id="eQty" inputmode="numeric" min="1" step="1" value="1"></label>
+      <label class="field not-loan"><span>Đơn vị tính</span><input type="text" id="eDvt" maxlength="20" placeholder="chai, lon, cái…"></label>
+      <label class="field"><span id="eAmountLabel">Đơn giá (đ)</span><input type="number" id="eAmount" inputmode="numeric" min="0" step="1000" placeholder="0"></label>
+      <div class="field not-loan"><span>Thành tiền</span><div class="num" id="eTotal" style="min-height:40px;display:flex;align-items:center;font-weight:700">0 đ</div></div>
       <div class="field" id="eFundWrap"><span>Quỹ</span>
         <select id="eFund"></select>
       </div>
@@ -272,13 +289,13 @@
         <select id="eTo"></select>
       </div>
       <div class="field" id="eCatWrap"><span>Danh mục</span><select id="eCat" aria-label="Danh mục"></select><input type="text" id="eCatNew" maxlength="60" placeholder="Tên danh mục mới" aria-label="Tên danh mục mới" hidden style="margin-top:6px"></div>
-      <label class="field" style="grid-column: 1 / -1"><span>Nội dung</span><input type="text" id="eContent" maxlength="200" placeholder="Ví dụ: Mua đồ cúng đầu năm"></label>
-      <label class="field"><span>Người giao dịch</span><input type="text" id="eWho" maxlength="60"></label>
+      <label class="field not-loan" style="grid-column: 1 / -1"><span>Nội dung</span><input type="text" id="eContent" maxlength="200" placeholder="Ví dụ: Mua đồ cúng đầu năm"></label>
+      <label class="field"><span id="eWhoLabel">Người giao dịch</span><input type="text" id="eWho" maxlength="60"></label>
       <label class="field"><span>Ghi chú</span><input type="text" id="eNote" maxlength="200"></label>
     </div>
     <label class="check" id="eDoneWrap" style="margin-top:12px"><input type="checkbox" id="eDone"> Đã làm hồ sơ chứng từ</label>
     <label class="check" id="eChoWrap" hidden><input type="checkbox" id="eCho"> Chờ giải chi (tiền chưa về)</label>
-    <div class="field" style="margin-top:12px"><span>Hình chứng từ (nếu có)</span>
+    <div class="field not-loan" style="margin-top:12px"><span>Hình chứng từ (nếu có)</span>
       <div class="pics" id="ePics"></div>
       <div class="row" style="margin-top:6px">
         <button class="btn small" type="button" id="ePicAdd">+ Thêm hình</button>

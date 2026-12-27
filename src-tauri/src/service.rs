@@ -129,7 +129,7 @@ pub fn build_tx(input: &TxInput, prev: Option<&Tx>, today: &str, now_ms: i64, id
         // Only Quỹ nóng chi waits for giải chi. A Quỹ cơ sở chi marked "chờ" before this rule (HTML data)
         // keeps the mark while it is edited, so nothing already waiting disappears.
         let legacy_cho = input.cho && prev.is_some_and(|p| p.cho);
-        t.cho = is_chi && (fund.weekly() || legacy_cho);
+        t.cho = is_chi && t.danhmuc != LOAN_CAT && (fund.weekly() || legacy_cho);
     }
     if let Some(p) = prev {
         if !p.da_ve.is_empty() {
@@ -313,4 +313,86 @@ pub fn repay_loan(conn: &mut Connection, amount: i64, today: &str, now_ms: i64) 
     db::put_tx(&tx, &t)?;
     db::commit(tx)?;
     Ok(t)
+}
+
+fn loan_input(date: &str, kind: TxType, fund: Fund, amount: i64, noidung: String, person: &str, ghichu: &str) -> TxInput {
+    TxInput {
+        id: None,
+        date: date.to_string(),
+        kind,
+        fund: Some(fund),
+        from: None,
+        to: None,
+        qty: 1,
+        dvt: String::new(),
+        dongia: amount,
+        noidung,
+        danhmuc: LOAN_CAT.into(),
+        nguoigd: person.to_string(),
+        ghichu: ghichu.to_string(),
+        hoso: false,
+        cho: false,
+        images: vec![],
+    }
+}
+
+/// Ghi một khoản mượn: the row that moves the money and the loan, both or neither.
+/// dir "cho": the fund lends `person` the money (chi). dir "muon": the fund borrows it from `person` (thu).
+#[allow(clippy::too_many_arguments)]
+pub fn add_loan(conn: &mut Connection, fund: Fund, dir: &str, person: &str, amount: i64, date: &str, note: &str, today: &str, now_ms: i64) -> Result<calc::LoanRow> {
+    let person = person.trim();
+    if person.is_empty() {
+        return Err("Nhập tên người mượn hoặc cho mượn.".into());
+    }
+    let (kind, noidung) = match dir {
+        "cho" => (TxType::Chi, format!("Cho {person} mượn")),
+        "muon" => (TxType::Thu, format!("Mượn của {person}")),
+        _ => return Err("Chọn quỹ cho mượn hay đi mượn.".into()),
+    };
+    let tx = db::begin(conn)?;
+    let t = build_tx(&loan_input(date, kind, fund, amount, noidung, person, note), None, today, now_ms, new_id(now_ms))?;
+    db::put_tx(&tx, &t)?;
+    let loan = Loan { id: new_id(now_ms + 1), tx_id: t.id.clone(), dir: dir.into(), person: person.into(), back_tx: String::new(), created_at: now_ms };
+    db::put_loan(&tx, &loan)?;
+    db::commit(tx)?;
+    Ok(calc::loan_rows(&[loan], &[t]).remove(0))
+}
+
+/// Tick "Đã trả": write the row that moves the whole amount back, on `date`, and link it. Both or neither.
+pub fn pay_back_loan(conn: &mut Connection, id: &str, date: &str, today: &str, now_ms: i64) -> Result<Tx> {
+    let tx = db::begin(conn)?;
+    let mut loan = db::all_loans(&tx)?.into_iter().find(|l| l.id == id).ok_or("Không tìm thấy khoản mượn này.")?;
+    let txs = db::all_tx(&tx)?;
+    let row = calc::loan_rows(std::slice::from_ref(&loan), &txs).pop().ok_or("Giao dịch của khoản mượn này đã bị xóa.")?;
+    if !row.back_date.is_empty() {
+        return Err(format!("Khoản mượn này đã trả ngày {}.", calc::dmy(&row.back_date)));
+    }
+    if !valid_date(date) || date < row.date.as_str() {
+        return Err(format!("Ngày trả phải từ ngày mượn ({}) trở đi.", calc::dmy(&row.date)));
+    }
+    let fund = row.fund.ok_or("Khoản mượn này không có quỹ.")?;
+    let (kind, noidung) = if loan.dir == "cho" {
+        (TxType::Thu, format!("{} trả tiền mượn", loan.person))
+    } else {
+        (TxType::Chi, format!("Trả tiền mượn {}", loan.person))
+    };
+    let ghichu = format!("Mượn ngày {}", calc::dmy(&row.date));
+    let back = build_tx(&loan_input(date, kind, fund, row.amount, noidung, &loan.person, &ghichu), None, today, now_ms, new_id(now_ms))?;
+    db::put_tx(&tx, &back)?;
+    loan.back_tx = back.id.clone();
+    db::put_loan(&tx, &loan)?;
+    db::commit(tx)?;
+    Ok(back)
+}
+
+/// Bỏ tick "Đã trả": delete the pay-back row and reopen the loan, both or neither.
+pub fn undo_pay_back(conn: &mut Connection, id: &str) -> Result<()> {
+    let tx = db::begin(conn)?;
+    let mut loan = db::all_loans(&tx)?.into_iter().find(|l| l.id == id).ok_or("Không tìm thấy khoản mượn này.")?;
+    if !loan.back_tx.is_empty() {
+        tx.execute("DELETE FROM transactions WHERE id = ?1", [&loan.back_tx]).map_err(|e| e.to_string())?;
+    }
+    loan.back_tx.clear();
+    db::put_loan(&tx, &loan)?;
+    db::commit(tx)
 }

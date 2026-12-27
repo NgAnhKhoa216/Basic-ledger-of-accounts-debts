@@ -201,6 +201,18 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'nhanvien' CHECK (role IN ('admin','nhanvien','xem'));
     UPDATE users SET role = 'admin' WHERE name = (SELECT name FROM users ORDER BY created_at LIMIT 1);
     "#,
+    // v6: khoản mượn. No foreign keys: put_tx is INSERT OR REPLACE, which would cascade on every edit.
+    // A loan whose row is gone is skipped when read (calc::loan_rows) and removed with delete_tx.
+    r#"
+    CREATE TABLE loans (
+        id          TEXT PRIMARY KEY,
+        tx_id       TEXT NOT NULL UNIQUE,
+        dir         TEXT NOT NULL CHECK (dir IN ('cho','muon')),
+        person      TEXT NOT NULL,
+        back_tx     TEXT NOT NULL DEFAULT '',
+        created_at  INTEGER NOT NULL
+    );
+    "#,
 ];
 
 pub fn latest_version() -> i64 {
@@ -391,6 +403,9 @@ pub fn delete_tx(conn: &Connection, id: &str) -> Result<()> {
         return Err("Không tìm thấy giao dịch này.".into());
     }
     tx.execute("DELETE FROM tx_images WHERE tx_id = ?1", [id]).map_err(err)?;
+    // Deleting the row of a loan removes the loan; deleting its pay-back row reopens it.
+    tx.execute("DELETE FROM loans WHERE tx_id = ?1", [id]).map_err(err)?;
+    tx.execute("UPDATE loans SET back_tx = '' WHERE back_tx = ?1", [id]).map_err(err)?;
     tx.commit().map_err(err)
 }
 
@@ -920,4 +935,23 @@ pub fn image_counts(conn: &Connection) -> Result<std::collections::BTreeMap<Stri
     let mut st = conn.prepare("SELECT tx_id, COUNT(*) FROM tx_images GROUP BY tx_id").map_err(err)?;
     let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
     rows.collect::<rusqlite::Result<_>>().map_err(err)
+}
+
+// ---------- khoản mượn ----------
+
+pub fn put_loan(conn: &Connection, l: &Loan) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO loans (id, tx_id, dir, person, back_tx, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![l.id, l.tx_id, l.dir, l.person, l.back_tx, l.created_at],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+pub fn all_loans(conn: &Connection) -> Result<Vec<Loan>> {
+    let mut st = conn.prepare("SELECT id, tx_id, dir, person, back_tx, created_at FROM loans ORDER BY created_at").map_err(err)?;
+    let rows = st
+        .query_map([], |r| Ok(Loan { id: r.get(0)?, tx_id: r.get(1)?, dir: r.get(2)?, person: r.get(3)?, back_tx: r.get(4)?, created_at: r.get(5)? }))
+        .map_err(err)?;
+    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)
 }

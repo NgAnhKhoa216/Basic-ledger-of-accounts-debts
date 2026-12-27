@@ -119,6 +119,12 @@ export interface TxInput {
   images: string[];
 }
 
+/** A khoản mượn. dir "cho": the fund lent `person` the money; "muon": the fund borrowed it from them. */
+export interface LoanRow {
+  id: string; txId: string; dir: "cho" | "muon"; person: string; fund: Fund | null; date: string;
+  amount: number; noidung: string; ghichu: string; backDate: string; backTx: string;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   overview: () => invoke<Overview>("get_overview"),
@@ -161,4 +167,9 @@ export const api = {
   restorePreview: (path: string) => invoke<RestorePreview>("restore_preview", { path }),
   restoreApply: (path: string) => invoke<{ written: number; safetyCopy: string }>("restore_apply", { path }),
   savePng: (path: string, data: number[]) => invoke<void>("save_png", { path, data }),
+  loans: () => invoke<LoanRow[]>("get_loans"),
+  addLoan: (fund: Fund, dir: "cho" | "muon", person: string, amount: number, date: string, note: string) =>
+    invoke<LoanRow>("add_loan", { fund, dir, person, amount, date, note }),
+  payBackLoan: (id: string, date: string) => invoke<Tx>("pay_back_loan", { id, date }),
+  undoPayBack: (id: string) => invoke<void>("undo_pay_back", { id }),
 };

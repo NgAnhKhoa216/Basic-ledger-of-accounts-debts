@@ -10,6 +10,9 @@ const repMonth = () => $<HTMLInputElement>("repMonth").value || app.today.slice(
 let repBy: "day" | "week" | "month" = "day";
 
 /** Sổ theo dõi: one row per day (or week) with its balances, then each line's nội dung under it. */
+/** Periods whose khoản are shown ("Chi tiết" ticked), by period start. Closed by default: one line per period. */
+const repOpen: Record<string, boolean> = {};
+
 export async function renderReport(): Promise<void> {
   const m = repMonth();
   const f = app.mode!;
@@ -36,13 +39,14 @@ export async function renderReport(): Promise<void> {
     (d.items.length ? '<span class="small muted">' + d.items.length + " khoản</span>" : '<span class="small muted">Không phát sinh</span>') + "</td>" +
     (d.end == null ? '<td class="r muted" colspan="4">—</td>'
       : '<td class="r">' + money(d.start) + '</td><td class="r in"><b>' + (d.thu ? money(d.thu) : "") + "</b></td>" +
-        '<td class="r out"><b>' + (d.chi ? money(d.chi) : "") + '</b></td><td class="r"><b>' + money(d.end) + "</b></td>") + "</tr>" +
-    d.items.map(({ t, e }) =>
+        '<td class="r out"><b>' + (d.chi ? money(d.chi) : "") + '</b></td><td class="r"><b>' + money(d.end) + "</b></td>") +
+    "<td>" + (d.items.length ? '<label class="check nowrap"><input type="checkbox" data-rep-open="' + esc(d.date) + '"' + (repOpen[d.date] ? " checked" : "") + "> Chi tiết</label>" : "") + "</td></tr>" +
+    (repOpen[d.date] ? d.items : []).map(({ t, e }) =>
       '<tr data-id="' + esc(remember(t)) + '"><td class="num small muted" style="padding-left:22px">' + (repWeek ? dmy(t.date) : "") + "</td>" +
       "<td>" + nd(t) + '<div class="small muted">' + esc([t.type === "chuyen" ? (e > 0 ? "Nhận từ " + FUNDS[t.from!] : "Chuyển sang " + FUNDS[t.to!]) : t.danhmuc, t.nguoigd].filter(Boolean).join(" · ")) + "</div></td>" +
-      '<td></td><td class="r in">' + (e > 0 ? money(e) : "") + '</td><td class="r out">' + (e < 0 ? money(-e) : "") + "</td><td></td></tr>").join(""));
+      '<td></td><td class="r in">' + (e > 0 ? money(e) : "") + '</td><td class="r out">' + (e < 0 ? money(-e) : "") + "</td><td></td><td></td></tr>").join(""));
   $("repBody").innerHTML = rows.join("") ||
-    '<tr><td colspan="6"><div class="empty"><strong>Chưa có phát sinh</strong>Chọn tháng khác, hoặc tick “Hiện cả kỳ không phát sinh”.</div></td></tr>';
+    '<tr><td colspan="7"><div class="empty"><strong>Chưa có phát sinh</strong>Chọn tháng khác, hoặc tick “Hiện cả kỳ không phát sinh”.</div></td></tr>';
 }
 
 const JSON_F = [{ name: "File sao lưu JSON", extensions: ["json"] }];
@@ -175,6 +179,10 @@ export function wireData(): void {
   $("btnRepXlsx").addEventListener("click", () => void exportSo(repMonth()));
   $("repMonth").addEventListener("input", () => void renderReport());
   $("repAll").addEventListener("change", () => void renderReport());
+  $("repBody").addEventListener("change", (e) => {
+    const c = (e.target as HTMLElement).closest<HTMLInputElement>("[data-rep-open]");
+    if (c) { repOpen[c.dataset.repOpen!] = c.checked; void renderReport(); }
+  });
   $("repBy").addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-by]");
     if (!b) return;

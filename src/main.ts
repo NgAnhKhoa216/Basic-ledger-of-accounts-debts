@@ -15,9 +15,10 @@ import {
   $, dm, dmy, errText, esc, fillFundSelects, fundDesc, FUNDS, groupName, hosoTag, isWeekly, money, nd, num, remember, setFunds, show,
   shown, signed, toast, waitTag,
 } from "./util";
+import { LOAN_CAT, renderLoanCard, renderLoans, wireLoans } from "./loans";
 import { addMuc, deleteMuc, maTable, onMaClick, renderMuc, renderMucTree, renderTuan, wireWeeks } from "./weeks";
 
-const TABS = ["tongquan", "so", "tuan", "muc", "theodoi", "lichsu", "dulieu", "kiem", "caidat"];
+const TABS = ["tongquan", "so", "tuan", "muc", "theodoi", "muon", "lichsu", "dulieu", "kiem", "caidat"];
 
 // ---------- tổng quan ----------
 
@@ -169,9 +170,11 @@ async function renderLedgerWeeks(): Promise<void> {
   for (const w of weeks) {
     const open = !!ledgerOpen[w.key];
     // Each week gives one line per mục (same split as giải chi, Rust calc::group_name), then money in.
-    const outs = w.items.filter((x) => x.e < 0);
+    // Khoản mượn rows (danh mục LOAN_CAT) are not giải chi: they get their own line, without hồ sơ.
+    const outs = w.items.filter((x) => x.e < 0 && x.t.danhmuc !== LOAN_CAT);
     const branches = [
       ...[...app.muc, FUNDS[f]].map((cat) => ({ cat, cls: "out", items: outs.filter((x) => (x.t.type === "chi" ? groupName(x.t, app.muc) : FUNDS[f]) === cat) })),
+      { cat: LOAN_CAT, cls: "out", items: w.items.filter((x) => x.e < 0 && x.t.danhmuc === LOAN_CAT) },
       { cat: "Thu", cls: "in", items: w.items.filter((x) => x.e > 0) },
     ];
     const span = (items: { t: Tx }[]) => {
@@ -179,6 +182,7 @@ async function renderLedgerWeeks(): Promise<void> {
       return d[0] === d[d.length - 1] ? dm(d[0]) : dm(d[0]) + " - " + dm(d[d.length - 1]);
     };
     const doneTag = (items: { t: Tx }[]) => {
+      if (items[0].t.danhmuc === LOAN_CAT) return "";
       const done = items.filter((x) => x.t.hoso).length;
       return done === items.length ? '<span class="tag" style="color:var(--in)">✓ Đã làm hồ sơ</span>'
         : '<span class="tag chuyen">' + done + "/" + items.length + " hồ sơ</span>";
@@ -220,7 +224,7 @@ async function renderLedgerWeeks(): Promise<void> {
           '<td class="r out">' + (x.e < 0 ? money(-x.e) : "") + "</td>" +
           '<td class="r ' + (x.e >= 0 ? "in" : "out") + '"><b>' + signed(x.e) + "</b></td>" +
           "<td>" + esc(t.nguoigd) + "</td><td>" + esc(t.ghichu) + "</td>" +
-          "<td>" + (x.e < 0 ? hosoTag(t) : "") + "</td></tr>");
+          "<td>" + (x.e < 0 && t.danhmuc !== LOAN_CAT ? hosoTag(t) : "") + "</td></tr>");
       }
     }
   }
@@ -233,7 +237,8 @@ async function renderLedgerWeeks(): Promise<void> {
 async function renderTab(name: string): Promise<void> {
   shown.clear();
   app.pics = await api.imageCounts();
-  if (name === "tongquan") await renderOverview();
+  if (name === "tongquan") { await renderOverview(); await renderLoanCard(); }
+  if (name === "muon") await renderLoans();
   if (name === "so") await renderLedger();
   if (name === "tuan") await renderTuan();
   if (name === "muc") await renderMuc();
@@ -333,6 +338,7 @@ function wire(): void {
   $("recent").addEventListener("click", onRowClick);
   $("repBody").addEventListener("click", onRowClick);
   $("remindCard").addEventListener("click", onRowClick);
+  wireLoans(setTab);
   wireEntry();
   wireWeeks(onRowClick);
   wireData();

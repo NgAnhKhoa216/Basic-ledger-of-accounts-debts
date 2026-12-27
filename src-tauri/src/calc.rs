@@ -129,7 +129,7 @@ pub fn month_totals(txs: &[Tx], f: Fund, month: &str) -> InOut {
 /// Hồ sơ chứng từ only matters for spending the company pays back: every Quỹ nóng chi, and an old
 /// Quỹ cơ sở chi that was marked "chờ giải chi". A normal Quỹ cơ sở chi goes straight into the book.
 pub fn needs_hoso(t: &Tx) -> bool {
-    t.kind == TxType::Chi && (t.fund.is_some_and(Fund::weekly) || t.cho || !t.da_ve.is_empty())
+    t.kind == TxType::Chi && t.danhmuc != LOAN_CAT && (t.fund.is_some_and(Fund::weekly) || t.cho || !t.da_ve.is_empty())
 }
 
 /// Chi rows of this fund that still need hồ sơ.
@@ -139,7 +139,7 @@ pub fn pending_count(txs: &[Tx], f: Fund) -> usize {
 
 /// A chi waits for giải chi until the money comes back. Every Quỹ nóng chi waits; a Quỹ cơ sở chi waits only if ticked.
 pub fn is_waiting(t: &Tx) -> bool {
-    t.kind == TxType::Chi && t.da_ve.is_empty() && (t.cho || t.fund.is_some_and(Fund::weekly))
+    t.kind == TxType::Chi && t.danhmuc != LOAN_CAT && t.da_ve.is_empty() && (t.cho || t.fund.is_some_and(Fund::weekly))
 }
 
 pub fn pending_refunds(txs: &[Tx]) -> Vec<&Tx> {
@@ -757,3 +757,49 @@ pub fn count_total(qty: &std::collections::BTreeMap<String, i64>) -> i64 {
 
 #[cfg(test)]
 mod tests;
+
+// ---------- khoản mượn ----------
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LoanRow {
+    pub id: String,
+    pub tx_id: String,
+    pub dir: String,
+    pub person: String,
+    pub fund: Option<Fund>,
+    pub date: String,
+    pub amount: i64,
+    pub noidung: String,
+    pub ghichu: String,
+    /// Date of the pay-back row; empty while open (or when that row was deleted).
+    pub back_date: String,
+    pub back_tx: String,
+}
+
+/// Loans with the numbers of their rows. A loan whose row was deleted is left out. Open ones first, oldest first.
+pub fn loan_rows(loans: &[Loan], txs: &[Tx]) -> Vec<LoanRow> {
+    let by_id = |id: &str| txs.iter().find(|t| !id.is_empty() && t.id == id);
+    let mut out: Vec<LoanRow> = loans
+        .iter()
+        .filter_map(|l| {
+            let t = by_id(&l.tx_id)?;
+            let back = by_id(&l.back_tx);
+            Some(LoanRow {
+                id: l.id.clone(),
+                tx_id: t.id.clone(),
+                dir: l.dir.clone(),
+                person: l.person.clone(),
+                fund: t.fund,
+                date: t.date.clone(),
+                amount: t.amount,
+                noidung: t.noidung.clone(),
+                ghichu: t.ghichu.clone(),
+                back_date: back.map(|b| b.date.clone()).unwrap_or_default(),
+                back_tx: back.map(|b| b.id.clone()).unwrap_or_default(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| (!a.back_date.is_empty(), &a.date).cmp(&(!b.back_date.is_empty(), &b.date)));
+    out
+}

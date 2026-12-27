@@ -416,6 +416,31 @@ fn delete_image(state: State<AppState>, id: String) -> R<()> {
     db::delete_image(&*lock_w(&state)?, &id)
 }
 
+// ---------- khoản mượn ----------
+
+#[tauri::command]
+fn get_loans(state: State<AppState>) -> R<Vec<calc::LoanRow>> {
+    let conn = lock(&state)?;
+    Ok(calc::loan_rows(&db::all_loans(&conn)?, &db::all_tx(&conn)?))
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn add_loan(state: State<AppState>, fund: Fund, dir: String, person: String, amount: i64, date: String, note: String) -> R<calc::LoanRow> {
+    service::add_loan(&mut *lock_w(&state)?, fund, &dir, &person, amount, &date, &note, &today_iso(), now_ms())
+}
+
+#[tauri::command]
+fn pay_back_loan(state: State<AppState>, id: String, date: String) -> R<Tx> {
+    service::pay_back_loan(&mut *lock_w(&state)?, &id, &date, &today_iso(), now_ms())
+}
+
+/// Removes the pay-back row, so only admin (like any delete).
+#[tauri::command]
+fn undo_pay_back(state: State<AppState>, id: String) -> R<()> {
+    service::undo_pay_back(&mut *lock_admin(&state)?, &id)
+}
+
 #[tauri::command]
 fn save_png(path: String, data: Vec<u8>) -> R<()> {
     if !data.starts_with(b"\x89PNG") {
@@ -475,6 +500,10 @@ pub fn run() {
             image_counts,
             add_images,
             delete_image,
+            get_loans,
+            add_loan,
+            pay_back_loan,
+            undo_pay_back,
         ])
         .run(tauri::generate_context!())
         .expect("không khởi động được ứng dụng");

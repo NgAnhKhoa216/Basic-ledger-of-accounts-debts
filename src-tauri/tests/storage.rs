@@ -281,6 +281,8 @@ fn backup_round_trip_restores_identical_data() {
     let mut qty = BTreeMap::new();
     qty.insert("200".to_string(), 3);
     service::save_count(&mut src, Fund::Q5, "2026-12-01", &qty, "lệch", 7).unwrap();
+    let l = service::add_loan(&mut src, Fund::Q5, "cho", "Hân", 50_000, "2026-12-11", "", "2026-12-11", 8).unwrap();
+    service::pay_back_loan(&mut src, &l.id, "2026-12-13", "2026-12-13", 9).unwrap();
     let text = backup::export_json(&src, "2026-12-20T00:00:00Z").unwrap();
 
     let mut dst = db::open_in_memory();
@@ -292,6 +294,7 @@ fn backup_round_trip_restores_identical_data() {
     assert_eq!(db::get_categories(&dst).unwrap(), vec!["A", "B"]);
     assert_eq!(db::get_muc(&dst).unwrap(), vec!["Mua ngoài", "Đồ cúng"]);
     assert_eq!(db::all_counts(&dst).unwrap(), db::all_counts(&src).unwrap());
+    assert_eq!(db::all_loans(&dst).unwrap(), db::all_loans(&src).unwrap());
     let pics = db::images(&dst, Some(&t.id)).unwrap();
     assert_eq!(pics, db::images(&src, Some(&t.id)).unwrap());
     assert_eq!((pics.len(), pics[0].name.as_str(), pics[0].mime.as_str()), (1, "hoa-don.png", "image/png"));
@@ -571,6 +574,37 @@ fn every_change_to_a_row_is_in_the_history_with_who_made_it() {
     assert!(h.iter().all(|r| r.user == "Đức"));
     let sua = &h[1];
     assert!(sua.before.as_deref().unwrap().contains("10000") && sua.after.as_deref().unwrap().contains("12000"));
+}
+
+#[test]
+fn a_loan_moves_money_out_and_back_on_the_day_ticked() {
+    let mut c = setup();
+    let l = service::add_loan(&mut c, Fund::Q5, "cho", " Hân ", 300_000, "2026-12-20", "ứng lương", "2026-12-20", 1).unwrap();
+    assert_eq!((l.person.as_str(), l.amount, l.back_date.as_str()), ("Hân", 300_000, ""));
+    let txs = db::all_tx(&c).unwrap();
+    let t = txs.iter().find(|t| t.id == l.tx_id).unwrap();
+    assert_eq!((t.kind, t.noidung.as_str(), t.danhmuc.as_str()), (TxType::Chi, "Cho Hân mượn", LOAN_CAT));
+    assert!(!calc::is_waiting(t) && !calc::needs_hoso(t), "a loan is not giải chi and needs no hồ sơ");
+    assert!(service::add_loan(&mut c, Fund::Q5, "cho", "", 1, "2026-12-20", "", "2026-12-20", 2).is_err());
+
+    assert!(service::pay_back_loan(&mut c, &l.id, "2026-12-19", "2026-12-27", 3).is_err(), "not before the loan");
+    let back = service::pay_back_loan(&mut c, &l.id, "2026-12-25", "2026-12-27", 4).unwrap();
+    assert_eq!((back.kind, back.amount, back.date.as_str()), (TxType::Thu, 300_000, "2026-12-25"));
+    assert!(service::pay_back_loan(&mut c, &l.id, "2026-12-26", "2026-12-27", 5).is_err(), "paid once only");
+    let rows = calc::loan_rows(&db::all_loans(&c).unwrap(), &db::all_tx(&c).unwrap());
+    assert_eq!(rows[0].back_date, "2026-12-25");
+
+    service::undo_pay_back(&mut c, &l.id).unwrap();
+    assert!(db::get_tx(&c, &back.id).unwrap().is_none());
+    let rows = calc::loan_rows(&db::all_loans(&c).unwrap(), &db::all_tx(&c).unwrap());
+    assert_eq!(rows[0].back_date, "");
+
+    // A fund that borrows gets a thu, and pays it back with a chi. Deleting the loan's row removes the loan.
+    let m = service::add_loan(&mut c, Fund::Qcs, "muon", "Anh Dũng", 1_000_000, "2026-12-21", "", "2026-12-21", 6).unwrap();
+    let back = service::pay_back_loan(&mut c, &m.id, "2026-12-22", "2026-12-27", 7).unwrap();
+    assert_eq!(back.kind, TxType::Chi);
+    db::delete_tx(&c, &m.tx_id).unwrap();
+    assert_eq!(db::all_loans(&c).unwrap().len(), 1);
 }
 
 #[test]

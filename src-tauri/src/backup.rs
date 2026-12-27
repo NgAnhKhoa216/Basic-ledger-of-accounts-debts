@@ -34,6 +34,7 @@ pub fn export_json(conn: &Connection, now_iso: &str) -> Result<String> {
         "danhmuc": db::get_categories(conn)?,
         "mucGiaiChi": db::get_muc(conn)?,
         "hinh": db::images(conn, None)?,
+        "khoanMuon": db::all_loans(conn)?,
         "giaodich": txs.iter().map(|t| json!({ "id": t.id, "data": tx_data(t) })).collect::<Vec<_>>(),
         "kiemquy": counts.iter().map(|c| {
             let mut d = serde_json::to_value(c).unwrap();
@@ -56,6 +57,8 @@ pub struct Parsed {
     pub muc: Option<Vec<String>>,
     /// Pictures of transactions (JSON backups from this app). Added when missing, never replaced.
     pub images: Vec<db::TxImage>,
+    /// Khoản mượn (JSON backups from this app). Written as in the file.
+    pub loans: Vec<Loan>,
     pub txs: Vec<Tx>,
     pub counts: Vec<CashCount>,
 }
@@ -314,6 +317,9 @@ pub fn parse_value(d: &Value) -> Result<Parsed> {
         }
         p.muc = Some(clean);
     }
+    if let Some(list) = d.get("khoanMuon") {
+        p.loans = serde_json::from_value(list.clone()).map_err(|e| format!("Phần khoản mượn trong file hỏng: {e}"))?;
+    }
     if let Some(list) = d.get("hinh") {
         p.images = serde_json::from_value(list.clone()).map_err(|e| format!("Phần hình trong file hỏng: {e}"))?;
     }
@@ -414,6 +420,9 @@ pub fn apply(conn: &mut Connection, p: &Parsed) -> Result<usize> {
     }
     for im in &p.images {
         db::put_image(&tx, im)?;
+    }
+    for l in &p.loans {
+        db::put_loan(&tx, l)?;
     }
     db::commit(tx)?;
     Ok(p.txs.len() + p.counts.len())
